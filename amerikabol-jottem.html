@@ -1,0 +1,1309 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amerikából jöttem</title>
+<style>
+  body { margin:0; font-family: system-ui, sans-serif; background:#fdf6e3; color:#2b2b2b; text-align:center; }
+  main { max-width:560px; margin:0 auto; padding:12px; }
+  h1 { font-size:1.15rem; margin:4px 0; font-weight:600; }
+  #betuk { font-size:2.4rem; font-weight:800; color:#b03a2e; margin:4px 0 8px; }
+  svg { width:100%; max-height:55vh; background:#fff; border:2px solid #2b2b2b; border-radius:16px; }
+  form { display:flex; gap:8px; margin:10px 0; }
+  input[type=text] { flex:1; min-width:0; font-size:1.1rem; padding:10px; border:2px solid #2b2b2b; border-radius:10px; }
+  button { font-size:1rem; padding:10px 14px; border:2px solid #2b2b2b; border-radius:10px; background:#ffd966; cursor:pointer; }
+  .sor { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; }
+  #uzenet { min-height:1.6em; font-size:1.15rem; font-weight:600; margin:6px 0; }
+  #sav { height:6px; background:#e8dfc4; border-radius:3px; margin-top:6px; overflow:hidden; }
+  #csik { height:100%; width:0; background:#b03a2e; }
+  #nehezseg { margin-top:12px; }
+  #nehezseg button { background:#fff; }
+  #nehezseg button[aria-pressed="true"] { background:#2b2b2b; color:#fff; }
+  label, #pont { display:inline-block; margin-top:10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Amerikából jöttem, mesterségem címere…</h1>
+  <div id="betuk"></div>
+  <svg id="szinpad" viewBox="0 0 400 340" role="img" aria-label="Mutogató pálcikaember"></svg>
+  <div id="sav"><div id="csik"></div></div>
+  <form id="urlap">
+    <input type="text" id="tipp" placeholder="Mi a mesterségem?" autocomplete="off">
+    <button type="submit">Tippelek</button>
+  </form>
+  <div id="uzenet" aria-live="polite"></div>
+  <div class="sor">
+    <button id="elolrol" type="button">Elölről</button>
+    <button id="megoldas" type="button">Feladom</button>
+    <button id="uj" type="button">Következő</button>
+  </div>
+  <div class="sor" id="nehezseg" role="group" aria-label="Nehézség">
+    <button type="button" data-szint="0">Nehéz</button>
+    <button type="button" data-szint="1">Közepes</button>
+    <button type="button" data-szint="2">Könnyű</button>
+  </div>
+  <span id="pont"></span>
+</main>
+
+<script>
+"use strict";
+
+/* ---------- Rajzoló segédek ---------- */
+const INK = "#2b2b2b";
+const vonal = (a, b, w = 4, s = INK) =>
+  `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="${s}" stroke-width="${w}" stroke-linecap="round"/>`;
+const kor = (c, r, f = "none", s = INK, w = 3) =>
+  `<circle cx="${c[0]}" cy="${c[1]}" r="${r}" fill="${f}" stroke="${s}" stroke-width="${w}"/>`;
+const teglalap = (x, y, w, h, f = "none", s = INK, sw = 3) =>
+  `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" stroke="${s}" stroke-width="${sw}"/>`;
+const ut = (d, f = "none", s = INK, w = 3) =>
+  `<path d="${d}" fill="${f}" stroke="${s}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const plusz = (a, x, y) => [a[0] + x, a[1] + y];
+/* pont az a->b irány meghosszabbításában, d távolságra b-től */
+const tovabb = (a, b, d) => {
+  const x = b[0] - a[0], y = b[1] - a[1], h = Math.hypot(x, y) || 1;
+  return [b[0] + x / h * d, b[1] + y / h * d];
+};
+
+/* ---------- Váz: kétcsontos inverz kinematika ---------- */
+function izulet(tove, cel, l1, l2, irany) {
+  let dx = cel[0] - tove[0], dy = cel[1] - tove[1];
+  let d = Math.hypot(dx, dy) || 0.001;
+  const max = l1 + l2 - 0.01;
+  if (d > max) { dx *= max / d; dy *= max / d; d = max; }
+  const veg = [tove[0] + dx, tove[1] + dy];
+  const a = Math.acos(Math.max(-1, Math.min(1, (l1*l1 + d*d - l2*l2) / (2*l1*d))));
+  const szog = Math.atan2(dy, dx) + irany * a;
+  return [[tove[0] + Math.cos(szog) * l1, tove[1] + Math.sin(szog) * l1], veg];
+}
+
+/* Alappóz: csípő, nyak, két kéz (b = bal, j = jobb a néző szemével), két láb */
+const ALAP = { cs:[200,218], ny:[200,145], bk:[166,228], jk:[234,228], bl:[172,318], jl:[228,318] };
+
+function vaz(p, oldal) {   // oldal: jobbra fordulva mindkét térd előre hajlik
+  const vall = plusz(p.ny, 0, 8);
+  const [bkonyok, bkez] = izulet(vall, p.bk, 46, 46, 1);
+  const [jkonyok, jkez] = izulet(vall, p.jk, 46, 46, -1);
+  const [bterd, blab] = izulet(p.cs, p.bl, 54, 54, oldal ? -1 : 1);
+  const [jterd, jlab] = izulet(p.cs, p.jl, 54, 54, -1);
+  const fej = tovabb(p.cs, p.ny, 26);
+  return { ...p, vall, fej, bkonyok, bkez, jkonyok, jkez, bterd, blab, jterd, jlab };
+}
+
+function ember(v) {
+  const lanc = (...p) => ut("M" + p.map(q => q.join(" ")).join(" L"), "none", INK, 5);
+  return lanc(v.cs, v.ny) + lanc(v.vall, v.bkonyok, v.bkez) + lanc(v.vall, v.jkonyok, v.jkez) +
+    lanc(v.cs, v.bterd, v.blab) + lanc(v.cs, v.jterd, v.jlab) +
+    kor(v.fej, 24, "#fff", INK, 5) +
+    kor(plusz(v.fej, -8 + v.nez[0], -4 + v.nez[1]), 2.5, INK) +
+    (v.huny ? vonal(plusz(v.fej, 3 + v.nez[0], -4 + v.nez[1]), plusz(v.fej, 13 + v.nez[0], -4 + v.nez[1]), 3)
+            : kor(plusz(v.fej, 8 + v.nez[0], -4 + v.nez[1]), 2.5, INK)) +
+    ut(`M${v.fej[0]-9 + v.nez[0]/2} ${v.fej[1]+8 + v.nez[1]/2} q9 8 18 0`);
+}
+
+/* ---------- Jelenet-segédek ----------
+   K(ms, póz, állapot): ms idő alatt átmegy a pózba; az állapot az átmenet alatt érvényes. */
+const K = (ms, p = {}, s = {}) => ({ ms, p, s });
+const ism = (n, ...k) => Array.from({ length:n }, () => k).flat();
+/* séta x0-ból x1-be, lépegetve; p: a felsőtest póza menet közben */
+function seta(x0, x1, p = {}, s = {}) {
+  const n = Math.max(2, Math.ceil(Math.abs(x1 - x0) / 28)), k = [];
+  for (let i = 1; i <= n; i++) {
+    const lab = i === n ? {} : i % 2 ? { bl:[186,300], ny:[200,142] } : { jl:[214,300], ny:[200,142] };
+    k.push(K(230, { ...p, ...lab, x: x0 + (x1 - x0) * i / n }, s));
+  }
+  return k;
+}
+/* kéz körkörös mozgása (keverés, törlés, tekerés) */
+const korben = (n, ms, kulcs, c, rx, ry, p = {}, s = {}) =>
+  Array.from({ length:n * 4 }, (_, i) => K(ms, { ...p, [kulcs]:[c[0] + rx * Math.cos(i * Math.PI/2), c[1] + ry * Math.sin(i * Math.PI/2)] }, s));
+
+const szoveg = (x, y, sz, meret = 20, szin = INK) =>
+  `<text x="${x}" y="${y}" font-size="${meret}" fill="${szin}" text-anchor="middle">${sz}</text>`;
+const boritek = (x, y) => teglalap(x-15, y-10, 30, 20, "#fff", INK, 2) + ut(`M${x-15} ${y-10} l15 11 l15 -11`, "none", INK, 2);
+const hal = (x, y) => ut(`M${x} ${y} q16 12 0 32 q-16 -20 0 -32 m0 32 l-10 12 h20 z`, "#f4a259");
+const lang = (x, m, t) => { const s = Math.sin(t/90)*5;
+  return m > 0 ? `<g transform="translate(${x} 319) scale(${m})">` + ut(`M-20 0 q-8 -30 14 -52 q0 20 10 22 q-4 -30 ${14+s} -52 q-2 30 16 46 q4 -10 ${10-s} -16 q14 30 -2 52 z`, "#ff9f43", "#d35400") + "</g>" : ""; };
+
+/* ---------- Jelenetek ---------- */
+const FOGLALKOZASOK = [
+{ nev:"szakács",
+  jelenet:[
+    ...seta(-200, -50),
+    K(400, {x:-50, jk:[182,195], bk:[152,222], nez:[-4,4]}, {kes:1}),
+    ...ism(5, K(150, {x:-50, jk:[178,228], bk:[152,222], nez:[-4,4]}, {kes:1}), K(150, {x:-50, jk:[182,198], bk:[156,222], nez:[-4,4]}, {kes:1})),
+    K(500, {x:-50, jk:[186,224], bk:[160,224], ny:[190,148]}, {viszi:1}),
+    ...seta(-50, 40, {jk:[222,190], bk:[188,190]}, {viszi:1}),
+    K(500, {x:40, jk:[262,186], bk:[236,192], ny:[210,148], nez:[5,4]}, {viszi:1}),
+    K(400, {x:40, jk:[250,208], bk:[180,215]}, {kanal:1}),
+    ...korben(3, 170, "jk", [255,208], 18, 12, {x:40, bk:[180,215], nez:[5,4]}, {kanal:1}),
+    K(600, {x:40, jk:[212,138], bk:[180,215]}, {kanal:1}),
+    K(900, {x:40, jk:[212,138], bk:[180,215], ny:[196,145], nez:[0,-5]}, {kanal:1}),
+    K(500, {x:40, jk:[258,170], bk:[180,215]}, {so:1}),
+    ...ism(4, K(120, {x:40, jk:[258,185], bk:[180,215], nez:[5,3]}, {so:1}), K(120, {x:40, jk:[258,168], bk:[180,215], nez:[5,3]}, {so:1})),
+    K(500, {x:40, jk:[206,142]}),
+    K(700, {x:40, jk:[270,120], nez:[0,-3]}),
+    K(700, {x:40})
+  ],
+  hatter: () => teglalap(84,234,76,10,"#d8a657") + vonal([92,244],[92,319],6) + vonal([152,244],[152,319],6) +
+    [100,112,123].map(x => kor([x,229],5,"#e67e22")).join("") +
+    ut("M262 240 h75 v35 q0 12 -12 12 h-51 q-12 0 -12 -12 z","#aab7c4") + vonal([255,240],[344,240],5) + teglalap(252,287,95,32,"#ddd"),
+  kellek: (v,s) => { const j = v.jkez;
+    return (s.kes ? ut(`M${j} l-6 4 l-26 4 q4 -10 30 -12 z`,"#cfd8dc") + vonal(j,plusz(j,9,-3),5,"#333") : "") +
+      (s.viszi ? [0,1,2].map(k => kor([(v.bkez[0]+j[0])/2 - 10 + k*10, Math.min(v.bkez[1],j[1]) - 6],6,"#e67e22")).join("") : "") +
+      (s.kanal ? vonal(j,plusz(j, j[1] < 160 ? -14 : 8, j[1] < 160 ? -6 : 38),5,"#a0522d") : "") +
+      (s.so ? teglalap(j[0]-7,j[1]-4,14,24,"#fff") + teglalap(j[0]-7,j[1]+20,14,6,"#999") : ""); } },
+
+{ nev:"favágó",
+  jelenet:[
+    ...seta(-200, -20, {jk:[216,160], bk:[170,225]}, {balta:"vall"}),
+    K(500, {x:-20, jk:[206,190], bk:[194,190]}),
+    ...ism(3, K(160, {x:-20, jk:[210,182], bk:[190,196]}), K(160, {x:-20, jk:[190,196], bk:[210,182]})),
+    K(600, {x:-20, jk:[180,285], bk:[145,285], cs:[206,250], ny:[180,195], nez:[-5,4]}, {ronk:"fold"}),
+    K(600, {x:-20, jk:[210,190], bk:[180,190]}, {ronk:"kezben"}),
+    K(700, {x:-20, jk:[296,232], bk:[266,232], ny:[232,160], cs:[208,224], nez:[5,4]}, {ronk:"kezben"}),
+    K(600, {x:-20, jk:[212,210], bk:[188,210]}, {ronk:"all", balta:"kez"}),
+    ...ism(2,
+      K(700, {x:-20, jk:[196,75], bk:[180,80], ny:[190,146]}, {ronk:"all", balta:"kez"}),
+      K(220, {x:-20, jk:[266,240], bk:[250,230], ny:[230,156], cs:[196,224], nez:[5,4]}, {ronk:"all", balta:"kez"}),
+      K(350, {x:-20, jk:[264,240], bk:[248,230], ny:[230,156], cs:[196,224], nez:[5,4]}, {ronk:"hasadt", balta:"kez"})),
+    K(600, {x:-20, bk:[178,230], jk:[216,120]}, {ronk:"hasadt"}),
+    ...ism(3, K(250, {x:-20, jk:[222,112]}, {ronk:"hasadt"}), K(250, {x:-20, jk:[180,112]}, {ronk:"hasadt"})),
+    K(700, {x:-20, bk:[170,205], jk:[230,205], ny:[200,140]}, {ronk:"hasadt"})
+  ],
+  hatter: (s) => teglalap(248,272,44,47,"#c8955c") + ut("M248 272 q22 -10 44 0 q-22 10 -44 0","#e3bd8a") +
+    (s.ronk === "all" ? teglalap(258,232,24,40,"#a0713f") : s.ronk === "hasadt" ? teglalap(228,292,13,28,"#a0713f") + teglalap(303,292,13,28,"#a0713f") :
+     s.ronk === "kezben" ? "" : teglalap(110,295,40,22,"#a0713f")),
+  kellek: (v,s) => { const fej = (c, x, y) => ut(`M${c} l${-y*26+x*6} ${x*26+y*6} l${y*2-x*26} ${-x*2-y*26} l${y*12+x*8} ${-x*12+y*8} z`,"#8f9ba8");
+    let r = "";
+    if (s.ronk === "kezben") r += teglalap((v.bkez[0]+v.jkez[0])/2-12, v.jkez[1]-30, 24, 40, "#a0713f");
+    if (s.balta === "vall") { const veg = plusz(v.jkez,34,-48); r += vonal(plusz(v.jkez,-12,16), veg, 6, "#a0522d") + fej(veg, .58, -.81); }
+    if (s.balta === "kez") { const veg = tovabb(v.bkez,v.jkez,42), x = v.jkez[0]-v.bkez[0], y = v.jkez[1]-v.bkez[1], h = Math.hypot(x,y)||1;
+      r += vonal(v.bkez,veg,6,"#a0522d") + fej(veg, x/h, y/h); }
+    return r; } },
+
+{ nev:"horgász",
+  jelenet:[
+    ...seta(-200, -30, {jk:[225,200]}, {bot:"all"}),
+    K(500, {x:-30, bk:[188,192], jk:[212,192], nez:[0,5]}, {csali:1}),
+    ...ism(4, K(200, {x:-30, bk:[194,188], jk:[210,196], nez:[0,5]}, {csali:1}), K(200, {x:-30, bk:[190,194], jk:[206,188], nez:[0,5]}, {csali:1})),
+    K(700, {x:-30, jk:[176,120], bk:[160,150], ny:[190,146]}, {bot:"hatra"}),
+    K(300, {x:-30, jk:[262,175], bk:[232,200], ny:[212,148]}, {bot:"viz"}),
+    K(800, {x:-30, jk:[240,200], bk:[212,218], nez:[5,3]}, {bot:"viz"}),
+    K(900, {x:-30, jk:[240,200], bk:[212,132], ny:[196,146]}, {bot:"viz"}),
+    K(900, {x:-30, jk:[240,200], bk:[212,132], ny:[196,146], nez:[0,-4]}, {bot:"viz"}),
+    K(600, {x:-30, jk:[240,200], bk:[212,218], nez:[5,3]}, {bot:"viz"}),
+    ...ism(3, K(130, {x:-30, jk:[240,204], bk:[212,222], nez:[6,4]}, {bot:"viz", kapas:1}), K(130, {x:-30, jk:[240,196], bk:[212,214], nez:[6,4]}, {bot:"viz", kapas:1})),
+    K(250, {x:-30, jk:[222,150], bk:[204,178], ny:[182,150]}, {bot:"viz", kapas:1}),
+    ...korben(3, 110, "bk", [196,192], 14, 14, {x:-30, jk:[224,148], ny:[186,149], nez:[5,0]}, {bot:"viz", kapas:1}),
+    K(500, {x:-30, jk:[222,135], bk:[196,180], ny:[186,148]}, {bot:"hal"}),
+    K(600, {x:-30, jk:[256,150], bk:[200,160]}, {hal:1}),
+    K(900, {x:-30, jk:[256,150], bk:[200,160], nez:[5,-2]}, {hal:1}),
+    K(600, {x:-30, bk:[120,165], jk:[280,165]}, {meret:1}),
+    K(1100, {x:-30, bk:[115,165], jk:[285,165], ny:[200,142]}, {meret:1})
+  ],
+  hatter: () => ut("M272 300 q14 -8 28 0 t28 0 t28 0 t44 0 V340 H272 Z","#9fd3f0","#3b82c4"),
+  kellek: (v,s,u,t) => { const j = v.jkez, b = v.bkez;
+    if (s.bot === "all") return vonal(plusz(j,0,30), plusz(j,26,-95), 3, "#a0522d");
+    if (s.csali) return ut(`M${(b[0]+j[0])/2} ${b[1]} q6 ${8+4*Math.sin(t/80)} 0 14 t0 12`,"none","#d96c8a",4);
+    if (s.bot === "hatra") { const veg = tovabb(b,j,95); return vonal(b,veg,3,"#a0522d") + vonal(veg,plusz(veg,-30,30),1); }
+    if (s.bot === "viz" || s.bot === "hal") { const veg = tovabb(b,j,105);
+      const h = s.bot === "hal" ? plusz(veg,12,60) : [356 + (s.kapas ? Math.sin(t/40)*4 : 0), s.kapas ? 312 : 303];
+      return vonal(b,veg,3,"#a0522d") + vonal(veg,h,1) + (s.bot === "hal" ? hal(...h) : kor(h,5,"#e74c3c")); }
+    if (s.hal) return hal(j[0], j[1]-4);
+    return ""; } },
+
+{ nev:"festő",
+  jelenet:[
+    ...seta(-190, -20, {bk:[166,200]}, {paletta:1}),
+    K(700, {x:-20, jk:[282,150], bk:[166,200], nez:[6,0]}, {paletta:1, meret:1}),
+    K(900, {x:-20, jk:[282,150], bk:[166,200], ny:[194,146], nez:[6,0]}, {paletta:1, meret:1, huny:1}),
+    K(700, {x:-20, jk:[282,185], bk:[166,200], ny:[194,146], nez:[6,0]}, {paletta:1, meret:1, huny:1}),
+    K(600, {x:-20, jk:[178,208], bk:[162,200], nez:[-5,4]}, {paletta:1, ecset:1}),
+    ...ism(3, K(170, {x:-20, jk:[170,214], bk:[162,200], nez:[-5,4]}, {paletta:1, ecset:1}), K(170, {x:-20, jk:[184,206], bk:[162,200], nez:[-5,4]}, {paletta:1, ecset:1})),
+    K(600, {x:-20, jk:[282,150], bk:[166,200], nez:[6,0]}, {paletta:1, ecset:1}),
+    ...ism(3, K(260, {x:-20, jk:[286,200], bk:[166,200], nez:[6,2]}, {paletta:1, ecset:1, kep:1}), K(260, {x:-20, jk:[282,150], bk:[166,200], nez:[6,0]}, {paletta:1, ecset:1, kep:1})),
+    K(500, {x:-20, jk:[178,208], bk:[162,200], nez:[-5,4]}, {paletta:1, ecset:1, kep:1}),
+    ...ism(2, K(170, {x:-20, jk:[170,214], bk:[162,200]}, {paletta:1, ecset:1, kep:1}), K(170, {x:-20, jk:[184,206], bk:[162,200]}, {paletta:1, ecset:1, kep:1})),
+    ...ism(6, K(130, {x:-20, jk:[284,170], bk:[166,200], nez:[6,0]}, {paletta:1, ecset:1, kep:2}), K(130, {x:-20, jk:[276,180], bk:[166,200], nez:[6,0]}, {paletta:1, ecset:1, kep:2})),
+    ...seta(-20, -80, {bk:[166,200], jk:[230,200]}, {paletta:1, ecset:1, kep:2}),
+    K(600, {x:-80, bk:[166,200], jk:[214,136], ny:[192,147], nez:[6,0]}, {paletta:1, kep:2}),
+    K(1000, {x:-80, bk:[166,200], jk:[214,136], ny:[208,147], nez:[6,0]}, {paletta:1, kep:2}),
+    K(600, {x:-80, bk:[166,200], jk:[262,170], ny:[200,143]}, {paletta:1, kep:2, jo:1}),
+    K(900, {x:-80, bk:[166,200], jk:[262,170], ny:[200,143]}, {paletta:1, kep:2, jo:1})
+  ],
+  hatter: s => vonal([298,230],[272,319],5,"#a0522d") + vonal([340,230],[372,319],5,"#a0522d") + teglalap(270,110,100,120,"#fffdf5") +
+    (s.kep ? ut("M274 225 l30 -50 l22 30 l18 -20 l22 40 z","#7bc67e","none") : "") + (s.kep > 1 ? kor([345,135],13,"#ffd43b","none") : ""),
+  kellek: (v,s) => { const j = v.jkez, b = v.bkez; let r = "";
+    if (s.paletta) r += ut(`M${b} q-42 -8 -38 14 q6 26 40 14 q14 -10 -2 -28 z`,"#e3bd8a") + kor(plusz(b,-24,4),4,"#e74c3c","none") +
+      kor(plusz(b,-14,16),4,"#3b6fd4","none") + kor(plusz(b,-28,17),4,"#2e9e4f","none");
+    if (s.meret) r += vonal(j, plusz(j,0,-18), 5);
+    if (s.jo) r += vonal(j, plusz(j,0,-16), 6);
+    if (s.ecset) { const h = tovabb(v.jkonyok,j,26); r += vonal(j,h,4,"#a0522d") + kor(h,5,"#3b6fd4","none"); }
+    return r; } },
+
+{ nev:"karmester",
+  jelenet:[
+    ...seta(-200, 0, {}, {palca:1}),
+    K(700, {ny:[200,185], cs:[200,224], bk:[180,250], jk:[220,250], nez:[0,6]}, {palca:1}),
+    K(900, {ny:[200,185], cs:[200,224], bk:[180,250], jk:[220,250], nez:[0,6]}, {palca:1}),
+    K(600, {jk:[258,205]}, {palca:1}),
+    ...ism(3, K(130, {jk:[262,238]}, {palca:1}), K(130, {jk:[258,212]}, {palca:1})),
+    K(700, {bk:[150,150], jk:[250,150]}, {palca:1}),
+    K(900, {bk:[150,150], jk:[250,150], ny:[200,142]}, {palca:1}),
+    ...ism(3, K(380, {bk:[180,185], jk:[220,185]}, {palca:1, hang:1}), K(380, {bk:[158,160], jk:[242,160]}, {palca:1, hang:1})),
+    ...ism(3, K(300, {bk:[138,95], jk:[262,95]}, {palca:1, hang:2}), K(260, {bk:[175,190], jk:[225,190]}, {palca:1, hang:2}), K(260, {bk:[118,160], jk:[282,160]}, {palca:1, hang:2})),
+    K(500, {bk:[158,88], jk:[242,88], ny:[200,141], nez:[0,-4]}, {palca:1, hang:2}),
+    K(200, {bk:[150,190], jk:[250,190]}, {palca:1}),
+    K(700, {bk:[150,190], jk:[250,190]}, {palca:1}),
+    K(700, {ny:[200,185], cs:[200,224], bk:[180,250], jk:[220,250], nez:[0,6]}, {palca:1}),
+    K(900, {ny:[200,185], cs:[200,224], bk:[180,250], jk:[220,250], nez:[0,6]}, {palca:1})
+  ],
+  hatter: s => teglalap(150,319,100,16,"#a0522d") + vonal([300,250],[300,319],4) + teglalap(276,232,48,20,"#ddd") +
+    (s.hang ? ["♪","♫","♪","♫"].slice(0, s.hang*2).map((h,k) => szoveg([50,90,330,360][k],[120,190,90,170][k],h,34)).join("") : ""),
+  kellek: (v,s) => s.palca ? vonal(v.jkez, tovabb(v.jkonyok,v.jkez,40), 3, "#a0522d") : "" },
+
+{ nev:"fodrász",
+  jelenet:[
+    ...seta(-180, -20),
+    K(500, {x:-20, bk:[220,130], jk:[270,130]}, {kendo:1}),
+    K(200, {x:-20, bk:[220,170], jk:[270,170]}, {kendo:1}),
+    K(200, {x:-20, bk:[220,135], jk:[270,135]}, {kendo:1}),
+    K(500, {x:-20, bk:[282,190], jk:[300,205], ny:[214,150]}, {kendo:1}),
+    ...ism(3, K(350, {x:-20, jk:[300,150], bk:[214,190], ny:[212,148], nez:[6,2]}, {fesu:1}), K(350, {x:-20, jk:[318,180], bk:[214,190], ny:[212,148], nez:[6,2]}, {fesu:1})),
+    ...ism(8, K(150, {x:-20, jk:[296,152], bk:[262,178], ny:[208,147], nez:[6,2]}, {ollo:1}), K(150, {x:-20, jk:[310,146], bk:[276,172], ny:[210,148], nez:[6,2]}, {ollo:2})),
+    K(600, {x:-20, jk:[258,165], bk:[214,190]}, {szarito:1}),
+    ...ism(3, K(250, {x:-20, jk:[268,148], bk:[310,150], ny:[210,148], nez:[6,2]}, {szarito:1}), K(250, {x:-20, jk:[262,176], bk:[312,166], ny:[210,148], nez:[6,2]}, {szarito:1})),
+    K(700, {x:-20, jk:[268,160], bk:[240,185]}, {tukor:1}),
+    K(1400, {x:-20, jk:[268,160], bk:[240,185], nez:[5,0]}, {tukor:1}),
+    K(500, {x:-20, jk:[255,205]}, {penz:1}),
+    K(700, {x:-20, jk:[216,195]}, {penz:1})
+  ],
+  hatter: (s,u,t) => vonal([338,210],[338,319],8) + vonal([310,319],[366,319],8) + teglalap(352,190,12,75,"#c0392b") +
+    ut(s.kendo || s.fesu || s.ollo || s.szarito || s.tukor || s.penz ? "M300 201 q38 -22 58 4 l8 75 h-82 z" : "M306 205 q32 -20 52 0 l-6 70 h-40 z","#aed6f1") +
+    kor([318,178],25,"#ffe0bd") + ut(s.szarito || s.tukor || s.penz ? "M296 168 q6 -28 34 -20 q18 10 12 30 q-12 -18 -46 -10 z" : "M294 176 q0 -38 34 -28 q28 14 12 50 q-4 -34 -46 -22 z","#8b5a2b") + kor([308,180],2.5,INK),
+  kellek: (v,s) => { const j = v.jkez, b = v.bkez;
+    const fesu = p => teglalap(p[0]-4,p[1]-5,36,7,"#333") + [0,7,14,21,28].map(x => vonal(plusz(p,x,2),plusz(p,x,12),2)).join("");
+    if (s.kendo) return ut(`M${b} L${j} l10 50 q-35 14 -70 0 z`,"#aed6f1");
+    if (s.fesu) return fesu(plusz(j,-10,0));
+    if (s.ollo) { const ny = s.ollo === 1 ? 13 : 3;
+      return vonal(plusz(j,-6,0),plusz(j,28,-ny),3,"#7f8c8d") + vonal(plusz(j,-6,0),plusz(j,28,ny),3,"#7f8c8d") + kor(plusz(j,-11,-6),5) + kor(plusz(j,-11,6),5) + fesu(b); }
+    if (s.szarito) return ut(`M${j} v-18 h-12 q-4 -16 14 -16 h22 v18 h-14 v16 z`,"#c0392b") + ut(`M${j[0]+30} ${j[1]-32} h20 m-20 8 h26 m-26 8 h20`,"none","#5dade2",2);
+    if (s.tukor) return kor(plusz(j,12,-12),22,"#dff3ff") + vonal(j,plusz(j,4,2),6,"#a0522d");
+    if (s.penz) return teglalap(j[0]-2,j[1]-9,30,17,"#b8e0a5") + szoveg(j[0]+13,j[1]+4,"Ft",12);
+    return ""; } },
+
+{ nev:"tűzoltó",
+  jelenet:[
+    K(700, {x:-130}, {}),
+    K(250, {x:-130, ny:[200,138], bk:[145,120], jk:[255,120]}, {riaszt:1}),
+    K(900, {x:-130, ny:[200,138], bk:[145,120], jk:[255,120]}, {riaszt:1}),
+    K(500, {x:-130, bk:[176,86], jk:[224,86]}, {sisakKez:1}),
+    K(500, {x:-130, bk:[178,108], jk:[222,108]}, {sisak:1}),
+    ...seta(-130, -20, {bk:[176,205], jk:[224,205]}, {sisak:1}),
+    K(600, {x:-20, bk:[196,190], jk:[236,230], ny:[196,160], cs:[200,240]}, {sisak:1}),
+    ...korben(2, 180, "jk", [236,225], 16, 16, {x:-20, bk:[196,200], ny:[196,160], cs:[200,240]}, {sisak:1}),
+    K(500, {x:-20, bk:[214,205], jk:[250,184], ny:[192,148], bl:[160,318], jl:[244,318]}, {sisak:1, tomlo:1}),
+    ...ism(3, K(380, {x:-20, bk:[214,210], jk:[252,195], ny:[190,149], bl:[160,318], jl:[244,318], nez:[5,3]}, {sisak:1, tomlo:1, viz:1}),
+                  K(380, {x:-20, bk:[212,195], jk:[250,170], ny:[190,149], bl:[160,318], jl:[244,318], nez:[5,0]}, {sisak:1, tomlo:1, viz:1})),
+    ...ism(3, K(380, {x:-20, bk:[214,215], jk:[252,205], ny:[190,149], bl:[160,318], jl:[244,318], nez:[5,3]}, {sisak:1, tomlo:1, viz:2}),
+                  K(380, {x:-20, bk:[212,200], jk:[250,185], ny:[190,149], bl:[160,318], jl:[244,318], nez:[5,3]}, {sisak:1, tomlo:1, viz:2})),
+    K(600, {x:-20, jk:[222,112]}, {sisak:1, viz:3}),
+    ...ism(3, K(260, {x:-20, jk:[224,110]}, {sisak:1, viz:3}), K(260, {x:-20, jk:[180,110]}, {sisak:1, viz:3}))
+  ],
+  hatter: (s,u,t) => lang(335, s.viz === 3 ? 0 : s.viz === 2 ? .55 : 1, t) + teglalap(228,285,18,34,"#c0392b") + kor([237,283],9,"#c0392b") +
+    (s.riaszt ? ut("M40 90 q20 -34 40 0 z","#f1c40f") + ut("M30 72 l-14 -10 M90 72 l14 -10 M60 60 v-18","none","#e74c3c",4) : ""),
+  kellek: (v,s) => { let r = ""; const sisak = p => ut(`M${p[0]-28} ${p[1]} q28 -42 56 0 z`,"#c0392b");
+    if (s.sisakKez) r += sisak([(v.bkez[0]+v.jkez[0])/2, v.bkez[1]]);
+    if (s.sisak) r += sisak(plusz(v.fej,0,-9));
+    if (s.tomlo) { const c = tovabb(v.bkez,v.jkez,22);
+      r += ut(`M${v.bkez} C160 250 260 318 237 300`,"none","#c0392b",9) + vonal(v.bkez,c,11,"#7f8c8d");
+      if (s.viz) r += ut(`M${c} Q${c[0]+55} ${c[1]-20} 340 ${s.viz === 2 ? 298 : 270} M${c} Q${c[0]+45} ${c[1]} 328 ${s.viz === 2 ? 310 : 285}`,"none","#3498db",4); }
+    return r; } },
+
+{ nev:"postás",
+  jelenet:[
+    ...seta(-210, -60),
+    K(500, {x:-60, jk:[186,212], bk:[170,205], nez:[-4,5]}),
+    ...ism(3, K(220, {x:-60, jk:[176,222], bk:[170,205], nez:[-4,5]}), K(220, {x:-60, jk:[192,208], bk:[170,205], nez:[-4,5]})),
+    K(600, {x:-60, jk:[222,170], bk:[170,205], nez:[4,2]}, {level:1}),
+    K(1100, {x:-60, jk:[214,162], bk:[186,162], ny:[200,147], nez:[0,5]}, {level:1}),
+    K(600, {x:-60, jk:[222,190], bk:[194,110], ny:[206,143], nez:[6,-4]}, {level:1}),
+    K(900, {x:-60, jk:[222,190], bk:[194,110], ny:[212,143], nez:[6,-4]}, {level:1}),
+    K(600, {x:-60, jk:[214,162], bk:[186,162], nez:[0,5]}, {level:1}),
+    K(500, {x:-60, jk:[222,170], bk:[170,205], ny:[200,148], nez:[6,-3]}, {level:1}),
+    K(150, {x:-60, jk:[222,170], bk:[170,205], ny:[200,154], nez:[6,0]}, {level:1}),
+    K(200, {x:-60, jk:[222,170], bk:[170,205], nez:[6,-2]}, {level:1}),
+    ...seta(-60, 20, {jk:[232,185]}, {level:1}),
+    K(500, {x:20, jk:[268,188], bk:[250,180], ny:[210,148], nez:[6,3]}, {level:1, nyit:1}),
+    K(600, {x:20, jk:[290,188], bk:[250,180], ny:[214,149], nez:[6,3]}, {level:1, nyit:1}),
+    K(500, {x:20, jk:[270,180], ny:[210,148], nez:[6,3]}, {nyit:1}),
+    K(250, {x:20, jk:[276,196], ny:[210,148], nez:[6,3]}),
+    K(400, {x:20, jk:[262,100]}),
+    ...ism(2, K(230, {x:20, jk:[278,108]}), K(230, {x:20, jk:[248,104]})),
+    ...seta(20, 190)
+  ],
+  hatter: s => vonal([316,215],[316,319],8,"#a0522d") + teglalap(292,165,50,56,"#c0392b") + teglalap(298,188,38,6,"#222") +
+    (s.nyit ? ut("M292 188 l-20 -8 v10 z","#e74c3c") : "") +
+    teglalap(340,110,56,42,"#fff") + szoveg(368,140,"27",26),
+  kellek: (v,s) => vonal(v.vall,[180+v.x,215],4,"#8b5a2b") + teglalap(148+v.x,208,50,40,"#b9773f") + ut(`M${148+v.x} 208 h50 l-6 16 h-38 z`,"#8b5a2b") +
+    (s.level ? boritek(v.jkez[0]+10, v.jkez[1]-6) : "") },
+
+{ nev:"orvos",
+  jelenet:[
+    ...seta(-200, -20),
+    K(500, {x:-20, jk:[300,200], ny:[210,148], nez:[6,0]}),
+    ...ism(3, K(200, {x:-20, jk:[300,190], ny:[210,148], nez:[6,0]}), K(200, {x:-20, jk:[300,212], ny:[210,148], nez:[6,0]})),
+    K(600, {x:-20, bk:[182,128], jk:[222,128]}, {szteto:1}),
+    K(700, {x:-20, jk:[322,192], bk:[176,218], ny:[214,149], nez:[6,2]}, {szteto:2}),
+    K(1100, {x:-20, jk:[322,192], bk:[176,218], ny:[214,149], nez:[0,5]}, {szteto:2}),
+    K(600, {x:-20, jk:[320,214], bk:[176,218], ny:[214,149], nez:[6,3]}, {szteto:2}),
+    K(1100, {x:-20, jk:[320,214], bk:[176,218], ny:[214,149], nez:[0,5]}, {szteto:2}),
+    K(600, {x:-20, jk:[288,160], bk:[176,218], ny:[222,152], cs:[206,224], nez:[6,0]}, {lampa:1}),
+    K(1300, {x:-20, jk:[288,166], bk:[176,218], ny:[226,156], cs:[208,228], nez:[6,2]}, {lampa:1}),
+    K(600, {x:-20, bk:[180,195], jk:[212,190], nez:[0,5]}, {ir:1}),
+    ...ism(6, K(150, {x:-20, bk:[180,195], jk:[206,188], nez:[0,5]}, {ir:1}), K(150, {x:-20, bk:[180,195], jk:[220,196], nez:[0,5]}, {ir:1})),
+    K(600, {x:-20, jk:[308,190], ny:[210,148], nez:[6,0]}, {recept:1}),
+    K(900, {x:-20, jk:[308,190], ny:[210,148], nez:[6,0]}, {recept:1})
+  ],
+  hatter: s => kor([345,158],22,"#ffe0bd") + vonal([345,180],[345,255],5) + vonal([345,255],[328,319],5) + vonal([345,255],[365,319],5) +
+    vonal([345,192],[368,245],5) + vonal([345,192],[322,225],5) + kor([337,154],2.5,INK) +
+    (s.lampa ? kor([335,169],6,"#c0392b") : ut("M332 169 q7 -6 14 0")),
+  kellek: (v,s) => { const j = v.jkez, f = v.fej; let r = "";
+    if (s.szteto === 1) r += ut(`M${v.bkez} Q${f[0]} ${f[1]+100} ${j}`,"none","#566573",4);
+    else if (s.szteto === 2) r += ut(`M${f[0]-18} ${f[1]+4} Q${f[0]-10} 240 ${j}`,"none","#566573",4) + kor(j,9,"#bdc3c7");
+    else r += ut(`M${f[0]-14} ${f[1]+26} q14 50 28 0`,"none","#566573",4);
+    if (s.lampa) r += vonal(j,plusz(j,22,4),7,"#f1c40f") + ut(`M${j[0]+22} ${j[1]+4} l20 -8 v18 z`,"#fff3b0","none");
+    if (s.ir) r += teglalap(v.bkez[0]-6,v.bkez[1]-14,30,38,"#fff") + vonal(j,plusz(j,-8,8),3,"#3b6fd4");
+    if (s.recept) r += teglalap(j[0]-2,j[1]-18,24,30,"#fff") + szoveg(j[0]+10,j[1]+1,"Rp",12);
+    return r; } },
+
+{ nev:"kertész",
+  jelenet:[
+    ...seta(-200, -10, {jk:[214,200], bk:[188,215]}, {aso:1}),
+    ...ism(3,
+      K(400, {x:-10, jk:[240,215], bk:[212,190], ny:[214,152], nez:[5,4]}, {aso:1}),
+      K(300, {x:-10, jk:[252,250], bk:[228,218], ny:[222,166], cs:[198,226], nez:[5,4]}, {aso:1}),
+      K(500, {x:-10, jk:[170,200], bk:[196,215], ny:[186,148]}, {aso:1, fold:1})),
+    K(600, {x:-10, jk:[186,215], nez:[-3,5]}, {mag:1}),
+    K(800, {x:-10, jk:[272,296], bk:[215,265], ny:[228,208], cs:[196,262], nez:[5,5]}, {mag:1}),
+    ...ism(3, K(220, {x:-10, jk:[262,300], bk:[215,265], ny:[228,208], cs:[196,262], nez:[5,5]}), K(220, {x:-10, jk:[286,298], bk:[215,265], ny:[228,208], cs:[196,262], nez:[5,5]})),
+    K(700, {x:-10, jk:[248,188], bk:[170,220], ny:[206,147]}, {kanna:1}),
+    K(500, {x:-10, jk:[262,210], bk:[170,220], ny:[216,150], nez:[5,4]}, {kanna:2}),
+    K(1800, {x:-10, jk:[268,214], bk:[170,220], ny:[216,150], nez:[5,4]}, {kanna:2}),
+    K(700, {x:-10, bk:[180,215], jk:[220,215], nez:[6,4]}, {virag:1}),
+    K(900, {x:-10, bk:[180,215], jk:[220,215], nez:[6,3]}, {virag:2}),
+    K(700, {x:-10, jk:[275,262], bk:[215,255], ny:[240,205], cs:[196,250], nez:[5,4]}, {virag:2}),
+    K(1100, {x:-10, jk:[275,262], bk:[215,255], ny:[244,208], cs:[196,250], nez:[0,-3]}, {virag:2})
+  ],
+  hatter: s => ut("M250 319 q30 -14 60 0 z","#8b5a2b") +
+    (s.virag ? vonal([280,312],[280,s.virag > 1 ? 232 : 285],4,"#2e9e4f") + kor([280,s.virag > 1 ? 224 : 280],s.virag > 1 ? 14 : 6,"#e74c3c") : "") +
+    [330,366].map((x,k) => vonal([x,319],[x,285-k*4],3,"#2e9e4f") + kor([x,278-k*4],10,["#f1c40f","#9b59b6"][k])).join(""),
+  kellek: (v,s,u,t) => { const j = v.jkez, [x,y] = j;
+    if (s.aso) { const a = tovabb(v.bkez,j,44);
+      return vonal(v.bkez,a,5,"#a0522d") + `<g transform="translate(${a}) rotate(${Math.atan2(j[1]-v.bkez[1], j[0]-v.bkez[0])*180/Math.PI})">` + ut("M0 -10 h16 q14 10 0 20 h-16 z","#8f9ba8") + (s.fold ? kor([10,-12],7,"#8b5a2b","none") : "") + "</g>"; }
+    if (s.mag) return [0,1,2].map(k => kor(plusz(j,k*5-4,6),2.5,"#5d4037","none")).join("");
+    if (s.kanna) return ut(`M${x-4} ${y} h40 l-4 34 h-34 z M${x+34} ${y+18} L${x+66} ${y+(s.kanna > 1 ? 10 : -4)} M${x} ${y} q18 -22 34 0`,"#5dade2") +
+      (s.kanna > 1 ? [0,1,2,3,4].map(k => kor([x+68+k*4, y+18+((t/6+k*17)%70)],2.5,"#3498db","none")).join("") : "");
+    return ""; } },
+
+{ nev:"ács",
+  jelenet:[
+    ...seta(-200, -30),
+    K(600, {x:-30, bk:[238,238], jk:[262,238], ny:[216,152], nez:[5,5]}, {mero:1}),
+    K(900, {x:-30, bk:[232,240], jk:[300,240], ny:[220,154], nez:[5,5]}, {mero:1}),
+    K(600, {x:-30, jk:[222,118]}, {ceruzaFul:1}),
+    K(600, {x:-30, jk:[282,236], bk:[240,238], ny:[220,154], nez:[5,5]}, {ceruza:1}),
+    ...ism(2, K(160, {x:-30, jk:[288,240], bk:[240,238], ny:[220,154], nez:[5,5]}, {ceruza:1}), K(160, {x:-30, jk:[280,234], bk:[240,238], ny:[220,154], nez:[5,5]}, {ceruza:1})),
+    K(500, {x:-30, jk:[286,214], bk:[244,238], ny:[216,152], nez:[5,5]}, {furesz:1}),
+    ...ism(5, K(220, {x:-30, jk:[244,226], bk:[240,240], ny:[212,152], nez:[5,5]}, {furesz:1}), K(220, {x:-30, jk:[296,210], bk:[240,240], ny:[222,154], nez:[5,5]}, {furesz:1})),
+    ...ism(3, K(350, {x:-30, jk:[256,145], bk:[262,236], ny:[212,150], nez:[5,4]}, {kalapacs:1, szog:1}), K(140, {x:-30, jk:[264,226], bk:[262,236], ny:[218,153], nez:[5,5]}, {kalapacs:1, szog:1})),
+    K(400, {x:-30, jk:[256,140], bk:[262,236], ny:[212,150], nez:[5,4]}, {kalapacs:1, szog:1}),
+    K(130, {x:-30, jk:[260,230], bk:[262,236], ny:[218,153], nez:[5,5]}, {kalapacs:1, szog:1}),
+    K(250, {x:-30, bk:[245,130], jk:[225,215], ny:[194,140], nez:[0,-5]}, {jaj:1}),
+    ...ism(4, K(110, {x:-30, bk:[258,142], jk:[225,215], ny:[194,142]}, {jaj:1}), K(110, {x:-30, bk:[240,122], jk:[225,215], ny:[194,142]}, {jaj:1})),
+    K(500, {x:-30, bk:[208,136], jk:[225,215]}, {fuj:1}),
+    K(1100, {x:-30, bk:[208,136], jk:[225,215], nez:[0,4]}, {fuj:1})
+  ],
+  hatter: s => teglalap(222,246,140,16,"#d8a657") + vonal([238,262],[228,319],7,"#a0522d") + vonal([344,262],[354,319],7,"#a0522d") +
+    (s.szog ? vonal([236,246],[236,230],3) + vonal([229,230],[243,230],3) : ""),
+  kellek: (v,s) => { const j = v.jkez, b = v.bkez;
+    if (s.mero) return vonal(b,j,4,"#f1c40f") + teglalap(b[0]-10,b[1]-9,18,18,"#f39c12");
+    if (s.ceruzaFul) return vonal(plusz(v.fej,16,4),plusz(v.fej,34,-14),5,"#f1c40f");
+    if (s.ceruza) return vonal(j,plusz(j,8,-20),5,"#f1c40f");
+    if (s.furesz) return ut(`M${j} l8 8 l34 24 l-4 6 l-6 -3 l-2 6 l-6 -5 l-2 6 l-6 -5 l-2 6 l-16 -30 z`,"#cfd8dc") + kor(j,7,"none","#a0522d",5);
+    if (s.kalapacs) { const f = tovabb(v.jkonyok,j,30), x = f[0]-j[0], y = f[1]-j[1], h = Math.hypot(x,y)||1;
+      return vonal(j,f,5,"#a0522d") + vonal(plusz(f,-y/h*13,x/h*13),plusz(f,y/h*13,-x/h*13),11,"#566573"); }
+    if (s.jaj) return kor(b,6,"#e74c3c","none") + ut(`M${b[0]+10} ${b[1]-12} l10 -10 M${b[0]+14} ${b[1]} h16 M${b[0]} ${b[1]-16} v-14`,"none","#e74c3c",3);
+    if (s.fuj) return kor(b,6,"#e74c3c","none") + ut(`M${v.fej[0]+6} ${v.fej[1]+14} h14 m-12 7 h12`,"none","#85c1e9",2);
+    return ""; } },
+
+{ nev:"pék",
+  jelenet:[
+    ...seta(-200, -50),
+    K(700, {x:-50, bk:[130,160], jk:[170,150], ny:[190,148], nez:[-5,3]}, {zsak:1}),
+    K(1100, {x:-50, bk:[152,190], jk:[160,160], ny:[190,148], nez:[-5,4]}, {zsak:2, teszta:1}),
+    ...ism(5,
+      K(280, {x:-50, bk:[152,222], jk:[178,222], ny:[188,162], cs:[200,224], nez:[-4,5]}, {teszta:1, gyur:1}),
+      K(280, {x:-50, bk:[164,200], jk:[194,200], ny:[196,148], nez:[-4,5]}, {teszta:1, gyur:1})),
+    ...korben(2, 170, "jk", [178,212], 14, 8, {x:-50, bk:[152,214], ny:[190,154], nez:[-4,5]}, {teszta:2}),
+    K(600, {x:-50, bk:[182,205], jk:[222,200]}, {lapat:1}),
+    ...seta(-50, 0, {bk:[182,205], jk:[222,200]}, {lapat:1}),
+    K(700, {x:0, bk:[232,200], jk:[274,194], ny:[218,151], cs:[206,220], nez:[5,2]}, {lapat:1}),
+    K(500, {x:0, bk:[182,205], jk:[222,200]}, {lapat:2}),
+    K(600, {x:0, bk:[196,185], jk:[210,200], nez:[-2,5]}, {sul:1}),
+    K(1600, {x:0, bk:[196,185], jk:[210,200], nez:[-2,5]}, {sul:1}),
+    K(500, {x:0, bk:[232,200], jk:[274,194], ny:[218,151], cs:[206,220], nez:[5,2]}, {lapat:2, sul:1}),
+    K(700, {x:0, bk:[182,205], jk:[222,200]}, {lapat:3}),
+    K(700, {x:0, bk:[190,160], jk:[222,160], ny:[204,148], nez:[5,3]}, {kenyer:1}),
+    K(1400, {x:0, bk:[188,156], jk:[220,156], ny:[196,143], nez:[0,-4]}, {kenyer:1})
+  ],
+  hatter: s => teglalap(90,234,76,10,"#d8a657") + vonal([98,244],[98,319],6) + vonal([158,244],[158,319],6) +
+    (s.teszta === 1 ? ut(`M105 234 q4 -${s.gyur ? 14 : 22} 25 -${s.gyur ? 16 : 24} t28 24 z`,"#f6e0ac") : s.teszta === 2 ? ut("M110 234 q20 -30 42 0 z","#f6e0ac") : "") +
+    ut("M300 319 V215 q0 -55 50 -55 t50 55 v104 z","#d98c6a") + ut("M312 232 v-22 q0 -24 28 -24 t28 24 v22 z","#4a2c20") + ut("M325 230 q6 -20 12 -6 q8 -22 14 2 q6 -8 8 4 z","#ff9f43","none") +
+    (s.sul ? ut("M322 214 q16 -20 34 0 z","#e8b66b") : ""),
+  kellek: (v,s,u,t) => { const b = v.bkez, j = v.jkez;
+    const cipo = (x,y,szin) => ut(`M${x-18} ${y} q4 -24 18 -22 t18 22 z`,szin);
+    if (s.zsak) return ut(`M${b[0]-10} ${b[1]-6} L${j[0]+12} ${j[1]-16} l12 30 L${b[0]} ${b[1]+26} z`,"#eee6d3") +
+      (s.zsak === 2 ? [0,1,2,3].map(k => kor([b[0]-16+k*3, b[1]+10+((t/5+k*13)%30)],2.5,"#ccc","none")).join("") : "");
+    if (s.lapat) { const a = [j[0]+48,j[1]-6];
+      return vonal(b,a,5,"#a0522d") + ut(`M${a} h34`,"none","#a0522d",7) + (s.lapat === 1 ? cipo(a[0]+17,a[1]-4,"#f6e0ac") : s.lapat === 3 ? cipo(a[0]+17,a[1]-4,"#c98b3f") : ""); }
+    if (s.sul) return kor(b,9,"#fff") + ut(`M${b} v-6 M${b} h5`,"none",INK,2);
+    if (s.kenyer) return cipo((b[0]+j[0])/2, b[1]+8, "#c98b3f") + ut(`M${b[0]+10} ${b[1]-20} q-6 -8 0 -16 m14 16 q-6 -8 0 -16`,"none","#bbb",3);
+    return ""; } },
+
+{ nev:"fényképész",
+  jelenet:[
+    ...seta(-200, -40, {jk:[230,190]}, {allvanyKezben:1}),
+    K(700, {x:-40, jk:[250,230], bk:[220,230], ny:[216,166], cs:[202,232], nez:[4,5]}, {allvany:1}),
+    K(600, {x:-40, jk:[240,215], bk:[215,215], nez:[4,4]}, {allvany:1}),
+    K(600, {x:-40, jk:[285,150], nez:[6,0]}, {allvany:1}),
+    ...ism(3, K(280, {x:-40, jk:[290,140], nez:[6,0]}, {allvany:1}), K(280, {x:-40, jk:[275,165], nez:[6,0]}, {allvany:1})),
+    K(600, {x:-40, bk:[222,190], jk:[258,190], ny:[222,162], cs:[196,232], nez:[5,2]}, {allvany:1, nez:1}),
+    K(1100, {x:-40, bk:[222,190], jk:[258,190], ny:[224,164], cs:[196,232], nez:[5,2]}, {allvany:1, nez:1}),
+    K(600, {x:-40, bk:[188,142], jk:[212,142], nez:[5,0]}, {allvany:1, mosoly:1}),
+    K(900, {x:-40, bk:[168,136], jk:[232,136], nez:[5,0]}, {allvany:1, mosoly:1}),
+    K(600, {x:-40, bk:[195,215], jk:[255,110], ny:[218,155], nez:[5,0]}, {allvany:1}),
+    K(500, {x:-40, bk:[195,215], jk:[255,110], ny:[218,155], nez:[5,0]}, {allvany:1}),
+    K(150, {x:-40, bk:[222,190], jk:[258,180], ny:[218,155], nez:[5,0]}, {allvany:1, vaku:1}),
+    K(400, {x:-40, bk:[222,190], jk:[258,180], ny:[218,155], nez:[5,0]}, {allvany:1, vaku:1}),
+    K(700, {x:-40, bk:[228,188], jk:[250,188], ny:[218,156], cs:[198,228], nez:[4,5]}, {allvany:1}),
+    K(900, {x:-40, jk:[262,160]}, {allvany:1, jo:1})
+  ],
+  hatter: () => kor([345,206],20,"#ffe0bd") + ut("M345 226 v50 l-16 43 M345 276 l16 43 M345 238 l-20 26 M345 238 l20 26","none",INK,5) + ut("M335 213 q9 9 18 0"),
+  kellek: (v,s) => { let r = "";
+    const gep = (x,y) => teglalap(x-24,y-16,48,32,"#444") + teglalap(x-14,y-24,18,8,"#444") + kor([x+4,y],10,"#aed6f1");
+    if (s.allvanyKezben) r += ut(`M${v.jkez[0]} ${v.jkez[1]-40} l-12 90 m12 -90 v90 m0 -90 l12 90`,"none","#666",4) + gep(v.jkez[0],v.jkez[1]-52);
+    if (s.allvany) r += ut("M262 190 L240 319 M262 190 L264 319 M262 190 L290 319","none","#666",4) + gep(262,176);
+    if (s.vaku) r += ut("M292 160 l20 -18 M298 178 h28 M282 146 l8 -24","none","#f1a800",6);
+    if (s.jo) r += vonal(v.jkez,plusz(v.jkez,0,-16),6);
+    return r; } },
+
+{ nev:"gitáros",
+  jelenet:[
+    ...seta(-200, -20, {jk:[232,235]}, {tok:1}),
+    K(700, {x:-20, jk:[240,290], bk:[200,285], ny:[210,205], cs:[200,252], nez:[4,5]}, {tokle:1}),
+    K(700, {x:-20, bk:[150,185], jk:[228,205]}, {gitar:1, tokle:1}),
+    ...ism(2,
+      K(350, {x:-20, bk:[140,178], jk:[218,212], nez:[-6,2]}, {gitar:1, tokle:1}),
+      K(200, {x:-20, bk:[140,178], jk:[222,228], nez:[-6,2]}, {gitar:1, tokle:1, pendit:1}),
+      K(800, {x:-20, bk:[134,174], jk:[222,228], ny:[190,148]}, {gitar:1, tokle:1})),
+    K(500, {x:-20, bk:[146,185], jk:[212,198]}, {gitar:1, tokle:1}),
+    ...ism(6, K(200, {x:-20, bk:[146,185], jk:[216,232], ny:[194,146]}, {gitar:1, tokle:1, hang:1}), K(200, {x:-20, bk:[150,188], jk:[212,198], ny:[206,146]}, {gitar:1, tokle:1, hang:1})),
+    ...ism(4, K(180, {x:-20, bk:[138,176], jk:[220,236], ny:[188,152], cs:[202,232]}, {gitar:1, tokle:1, hang:2}), K(180, {x:-20, bk:[152,190], jk:[204,185], ny:[208,142]}, {gitar:1, tokle:1, hang:2})),
+    K(200, {x:-20, bk:[146,185], jk:[260,100], ny:[190,146]}, {gitar:1, tokle:1, hang:2}),
+    K(900, {x:-20, bk:[146,185], jk:[260,100], ny:[190,146]}, {gitar:1, tokle:1}),
+    K(800, {x:-20, bk:[146,205], jk:[226,240], ny:[206,185], cs:[198,226], nez:[0,6]}, {gitar:1, tokle:1})
+  ],
+  hatter: (s,u,t) => (s.tokle ? ut("M270 318 q-4 -22 20 -20 q14 6 30 4 h44 v12 h-44 q-18 -2 -30 4 z","#444") : "") +
+    (s.hang ? [0,1,2].slice(0,s.hang+1).map(k => szoveg([60,330,95][k], [150,120,90][k] + Math.sin(t/150+k)*12, "♫", 32)).join("") : ""),
+  kellek: (v,s) => { if (s.tok) return ut(`M${v.jkez[0]-8} ${v.jkez[1]} h16 l4 26 q20 30 -12 36 q-32 -6 -12 -36 z`,"#444");
+    if (!s.gitar) return ""; const x = v.x;
+    return vonal([190+x,212],[128+x,172],9,"#8b5a2b") + kor([212+x,218],27,"#d98c3f") + kor([190+x,207],19,"#d98c3f") + kor([205+x,215],8,"#4a2c20") + vonal([228+x,226],[134+x,176],1.5) +
+      kor(v.bkez,5,INK) + kor(v.jkez,5,INK); } },
+
+{ nev:"takarító",
+  jelenet:[
+    ...seta(-200, -20, {bk:[198,185], jk:[228,218]}, {sepru:1, por:1}),
+    ...ism(4, K(350, {x:-20, bk:[194,185], jk:[222,218], ny:[206,149], nez:[5,5]}, {sepru:1, por:1}), K(350, {x:-20, bk:[220,194], jk:[258,224], ny:[220,153], nez:[5,5]}, {sepru:1, por:1})),
+    K(600, {x:-20, bk:[180,200], jk:[250,285], ny:[226,196], cs:[198,248], nez:[5,5]}, {lapat:1, por:1}),
+    ...ism(3, K(200, {x:-20, bk:[228,270], jk:[264,292], ny:[226,196], cs:[198,248], nez:[5,5]}, {lapat:2, por:1}), K(200, {x:-20, bk:[200,262], jk:[264,292], ny:[226,196], cs:[198,248], nez:[5,5]}, {lapat:2, por:1})),
+    K(500, {x:-20, jk:[245,200]}, {lapat:3}),
+    ...seta(-20, -90, {jk:[210,200]}, {lapat:3}),
+    K(500, {x:-90, jk:[160,200], bk:[140,210], ny:[190,148], nez:[-6,4]}, {lapat:3}),
+    K(600, {x:-90, jk:[150,230], bk:[140,210], ny:[190,150], nez:[-6,4]}, {lapat:4}),
+    ...seta(-90, 40, {}, {rongy:1, folt:1}),
+    ...korben(3, 160, "jk", [268,140], 20, 30, {x:40, bk:[180,218], ny:[208,146], nez:[6,-2]}, {rongy:1, folt:1}),
+    K(500, {x:40, jk:[214,134]}, {rongy:1, folt:2}),
+    K(500, {x:40, jk:[238,128], nez:[0,4]}, {rongy:1, folt:2}),
+    ...korben(2, 130, "jk", [272,145], 14, 20, {x:40, bk:[180,218], ny:[208,146], nez:[6,-2]}, {rongy:1, folt:2}),
+    K(700, {x:40, bk:[170,205], jk:[230,205], ny:[200,142]}, {folt:3})
+  ],
+  hatter: s => teglalap(318,100,66,100,"#e8f6ff") + vonal([351,100],[351,200],3) + vonal([318,150],[384,150],3) +
+    (s.folt === 3 ? ut("M326 118 l14 -12 M360 176 l18 -16","none","#5dade2",3) : s.folt === 2 ? kor([366,172],6,"#b0a184","none") : kor([334,126],9,"#b0a184","none") + kor([366,172],11,"#b0a184","none") + kor([340,182],6,"#b0a184","none")) +
+    teglalap(32,270,40,49,"#7f8c8d") + (s.por ? [268,284,300].map((x,k) => kor([x,314-k*3],4,"#999","none")).join("") : ""),
+  kellek: (v,s) => { const b = v.bkez, j = v.jkez;
+    if (s.sepru) { const a = tovabb(b,j,90), y = 305, x = b[0] + (a[0]-b[0])*(y-b[1])/((a[1]-b[1])||1);
+      return vonal(b,[x,y],5,"#a0522d") + ut(`M${x-8} ${y-6} l-14 24 h44 l-14 -24 z`,"#e0b84c"); }
+    const lapat = (x,y,teli) => ut(`M${x} ${y} l34 14 h-40 z`,"#3498db") + (teli ? [8,16,22].map(d => kor([x+d,y+7],3,"#999","none")).join("") : "");
+    if (s.lapat === 2) return lapat(j[0],j[1]+10,true) + vonal(b,plusz(b,26,34),5,"#a0522d") + ut(`M${b[0]+18} ${b[1]+28} l4 18 l20 -8 l-10 -14 z`,"#e0b84c");
+    if (s.lapat) return lapat(j[0],j[1],s.lapat < 4) + (s.lapat === 4 ? [0,1,2].map(k => kor([j[0]-6-k*5,j[1]+20+k*14],3,"#999","none")).join("") : "");
+    if (s.rongy) return ut(`M${j[0]-12} ${j[1]-8} q12 -8 24 0 l-4 18 l-8 -5 l-8 5 z`,"#f7d046");
+    return ""; } },
+
+{ nev:"sofőr",
+  jelenet:[
+    ...seta(-200, -70, {jk:[222,215]}, {kulcs:1}),
+    K(500, {x:-70, jk:[262,205], ny:[208,148], nez:[6,3]}, {kulcs:1}),
+    K(600, {x:-70, jk:[232,205], ny:[196,146], nez:[6,3]}, {nyit:1}),
+    ...seta(-70, 0, {}, {nyit:1}),
+    K(700, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[170,260], jk:[230,260]}),
+    K(600, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[180,250], jk:[258,190], nez:[5,2]}, {ov:1}),
+    K(700, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[185,255], jk:[182,252], nez:[-3,5]}, {ov:2}),
+    K(500, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[172,228], jk:[246,240], nez:[4,5]}, {ov:2, kulcs:2}),
+    ...ism(2, K(150, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[172,228], jk:[250,232], nez:[4,5]}, {ov:2, kulcs:2}), K(150, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[172,228], jk:[244,244], nez:[4,5]}, {ov:2, kulcs:2})),
+    ...ism(2,
+      K(600, {cs:[200,250], ny:[194,178], bl:[158,318], jl:[242,318], bk:[172,214], jk:[228,242]}, {ov:2, kormany:1, megy:1}),
+      K(600, {cs:[200,250], ny:[206,178], bl:[158,318], jl:[242,318], bk:[172,242], jk:[228,214]}, {ov:2, kormany:1, megy:1})),
+    K(500, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[172,228], jk:[228,228]}, {ov:2, kormany:1, megy:1}),
+    ...ism(3, K(130, {cs:[200,250], ny:[200,182], bl:[158,318], jl:[242,318], bk:[172,228], jk:[206,230], nez:[0,-4]}, {ov:2, kormany:1, duda:1}), K(180, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[172,228], jk:[228,222], nez:[0,-4]}, {ov:2, kormany:1})),
+    K(250, {cs:[200,250], ny:[200,205], bl:[158,318], jl:[242,318], bk:[172,240], jk:[228,240], nez:[0,-5]}, {ov:2, kormany:1}),
+    K(800, {cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318], bk:[172,228], jk:[228,228]}, {ov:2, kormany:1})
+  ],
+  hatter: (s,u,t) => teglalap(166,160,68,108,"#95a5a6") + teglalap(150,258,100,14,"#7f8c8d") +
+    (s.megy ? [200,232,262].map((y,k) => { const d = (t/4 + k*40) % 90; return vonal([90-d,y],[120-d,y],4,"#aaa") + vonal([370-d,y],[400-d,y],4,"#aaa"); }).join("") : "") +
+    (s.duda ? szoveg(320,150,"TÜÜT!",24,"#c0392b") : ""),
+  kellek: (v,s) => { const b = v.bkez, j = v.jkez; let r = "";
+    if (s.kulcs) r += kor(plusz(j,6,0),6) + ut(`M${j[0]+12} ${j[1]} h16 v6 m-6 -6 v6`);
+    if (s.nyit) r += vonal([290,175],[290,300],6,"#c0392b") + kor([286,215],4,INK);
+    if (s.ov === 1) r += vonal(plusz(v.vall,30,-10), j, 7, "#333");
+    if (s.ov === 2) r += vonal(plusz(v.vall,22,-4), [178,250], 7, "#333");
+    if (s.kormany) { const a = Math.atan2(j[1]-b[1],j[0]-b[0]), c = s.duda || Math.abs(j[0]-b[0]) < 45 ? [200,228] : [(b[0]+j[0])/2,(b[1]+j[1])/2];
+      const k = d => [c[0]+Math.cos((s.duda?0:a)+d)*31, c[1]+Math.sin((s.duda?0:a)+d)*31];
+      r += kor(c,31,"none",INK,7) + [0,Math.PI,Math.PI/2].map(d => vonal(c,k(d),4)).join(""); }
+    return r; } },
+
+{ nev:"kapus",
+  jelenet:[
+    ...seta(-200, 0),
+    K(500, {bk:[192,192], jk:[208,192], nez:[0,5]}, {kesztyu:1}),
+    ...ism(2, K(200, {bk:[184,188], jk:[216,196], nez:[0,5]}, {kesztyu:1}), K(200, {bk:[204,196], jk:[196,188], nez:[0,5]}, {kesztyu:1})),
+    ...ism(3, K(250, {bk:[130,120], jk:[270,120], cs:[200,195], ny:[200,124], bl:[145,295], jl:[255,295]}, {kesztyu:1}), K(250, {bk:[170,220], jk:[230,220], cs:[200,230], ny:[200,160]}, {kesztyu:1})),
+    K(500, {bk:[140,150], jk:[285,145], nez:[6,0]}, {kesztyu:1}),
+    ...ism(3, K(220, {bk:[140,150], jk:[290,135], nez:[6,0]}, {kesztyu:1}), K(220, {bk:[140,150], jk:[280,158], nez:[6,0]}, {kesztyu:1})),
+    K(600, {bk:[160,200], jk:[240,200], cs:[200,240], ny:[200,170], bl:[150,318], jl:[250,318]}, {kesztyu:1, labda:1}),
+    ...ism(2, K(250, {bk:[150,200], jk:[230,200], cs:[188,242], ny:[188,172], bl:[150,318], jl:[250,318]}, {kesztyu:1, labda:1}), K(250, {bk:[170,200], jk:[250,200], cs:[212,242], ny:[212,172], bl:[150,318], jl:[250,318]}, {kesztyu:1, labda:1})),
+    K(350, {bk:[262,100], jk:[304,118], cs:[240,208], ny:[260,140], bl:[194,298], jl:[260,316]}, {kesztyu:1, labda:2}),
+    K(300, {bk:[262,285], jk:[300,295], cs:[212,285], ny:[252,235], bl:[130,300], jl:[175,318]}, {kesztyu:1, fog:1}),
+    K(900, {bk:[262,285], jk:[300,295], cs:[212,285], ny:[252,235], bl:[130,300], jl:[175,318]}, {kesztyu:1, fog:1}),
+    K(600, {bk:[186,185], jk:[214,185]}, {kesztyu:1, fog:1}),
+    K(900, {bk:[186,185], jk:[214,185], ny:[200,142]}, {kesztyu:1, fog:1}),
+    K(300, {bk:[160,190], jk:[245,180], jl:[175,300], ny:[190,148]}, {kesztyu:1, rug:1}),
+    K(250, {bk:[145,170], jk:[260,170], jl:[290,250], ny:[180,150]}, {kesztyu:1, rug:2}),
+    K(700, {bk:[145,170], jk:[260,170], jl:[285,260], ny:[182,150], nez:[6,-4]}, {kesztyu:1, rug:3})
+  ],
+  hatter: () => ut("M30 319 V60 H370 V319","none","#bbb",8),
+  kellek: (v,s,u) => { const b = v.bkez, j = v.jkez;
+    const labda = (x,y) => kor([x,y],17,"#fff") + kor([x,y],6,INK);
+    let r = s.kesztyu ? kor(b,10,"#2e9e4f") + kor(j,10,"#2e9e4f") : "";
+    if (s.labda === 2) r += labda(380 - 72*u, 60 + 50*u);
+    if (s.fog) r += labda((b[0]+j[0])/2, (b[1]+j[1])/2);
+    if (s.rug === 1) r += labda(236, 250 + 40*u);
+    if (s.rug === 2) r += labda(236 + 90*u, 290 - 90*u);
+    if (s.rug === 3) r += labda(326 + 90*u, 200 - 120*u);
+    return r; } },
+
+{ nev:"bűvész",
+  jelenet:[
+    ...seta(-200, -20),
+    K(600, {x:-20, ny:[200,185], cs:[200,224], bk:[150,200], jk:[250,200], nez:[0,6]}),
+    K(700, {x:-20, ny:[200,185], cs:[200,224], bk:[150,200], jk:[250,200], nez:[0,6]}),
+    K(600, {x:-20, jk:[268,165], bk:[215,190]}, {kalapKez:1}),
+    K(1100, {x:-20, jk:[268,160], bk:[215,190], ny:[206,146], nez:[5,0]}, {kalapKez:2}),
+    K(600, {x:-20, jk:[325,230], bk:[180,218], ny:[216,152], nez:[5,4]}, {kalapKez:1}),
+    K(600, {x:-20, jk:[262,170], bk:[155,215]}, {palca:1, kalap:1}),
+    ...korben(3, 140, "jk", [285,165], 24, 14, {x:-20, bk:[155,215], ny:[208,147], nez:[5,3]}, {palca:1, kalap:1}),
+    K(200, {x:-20, jk:[296,208], bk:[155,215], ny:[214,150], nez:[5,4]}, {palca:1, kalap:1}),
+    K(300, {x:-20, bk:[140,130], jk:[260,130]}, {palca:1, kalap:1, puff:1}),
+    K(600, {x:-20, jk:[325,228], bk:[180,218], ny:[216,152], nez:[5,4]}, {kalap:1, nyul:1}),
+    K(600, {x:-20, jk:[265,120], bk:[160,215], nez:[5,-3]}, {kalap:2, nyulKez:1}),
+    K(1200, {x:-20, jk:[265,116], bk:[130,140], ny:[198,143]}, {kalap:2, nyulKez:1}),
+    K(700, {x:-20, ny:[200,185], cs:[200,224], bk:[150,200], jk:[250,200], nez:[0,6]}, {kalap:2}),
+    K(800, {x:-20, ny:[200,185], cs:[200,224], bk:[150,200], jk:[250,200], nez:[0,6]}, {kalap:2})
+  ],
+  hatter: s => teglalap(272,262,86,10,"#6c3483") + vonal([315,272],[315,319],8,"#6c3483") +
+    (s.kalap || s.nyul ? teglalap(294,230,42,32,"#222") + vonal([284,262],[346,262],6) : ""),
+  kellek: (v,s) => { const j = v.jkez, f = v.fej; let r = "";
+    const nyul = (x,y) => ut(`M${x-10} ${y} q-14 -46 2 -42 q10 6 6 32 q4 -32 16 -30 q12 6 -8 40`,"#fff") + kor([x,y+4],13,"#fff") + kor([x-5,y+1],2,INK) + kor([x+5,y+1],2,INK);
+    const cilinder = (x,y) => teglalap(x-17,y-32,34,32,"#222") + vonal([x-27,y],[x+27,y],5);
+    if (!s.kalapKez) r += cilinder(f[0], f[1]-22);
+    if (s.kalapKez === 1) r += cilinder(j[0], j[1]);
+    if (s.kalapKez === 2) r += `<ellipse cx="${j[0]+10}" cy="${j[1]}" rx="14" ry="27" fill="#555" stroke="#222" stroke-width="6"/>`;
+    if (s.palca) r += vonal(j,tovabb(v.jkonyok,j,34),5,"#222") + vonal(tovabb(v.jkonyok,j,28),tovabb(v.jkonyok,j,36),5,"#ddd");
+    if (s.puff) r += szoveg(315,225,"✨",44);
+    if (s.nyul) r += nyul(315,226);
+    if (s.nyulKez) r += nyul(j[0]+6,j[1]+10);
+    return r; } }
+];
+
+/* ---------- Animáció ---------- */
+const szinpad = document.getElementById("szinpad");
+const lagy = x => x * x * (3 - 2 * x);
+const SZUNET = 1200;   // megállás a jelenet végén, mielőtt elölről kezdi
+const PONTOK = ["cs","ny","bk","jk","bl","jl"];
+const hossz = f => f.jelenet.reduce((o, k) => o + k.ms, 0);
+let szint = 0;   // 0 = nehéz, 1 = közepes, 2 = könnyű
+function beallit(uj) {
+  szint = uj;
+  for (const g of document.querySelectorAll("#nehezseg button")) g.setAttribute("aria-pressed", +g.dataset.szint === szint);
+}
+
+function teljesPoz(p) { return { x:0, nez:[0,0], ...ALAP, ...p }; }
+
+/* a jelenet adott időpontjának kirajzolása */
+function rajz(f, ido) {
+  const j = f.jelenet, teljes = hossz(f);
+  let t = ido % (teljes + SZUNET), i = 0;
+  if (t >= teljes) { i = j.length - 1; t = j[i].ms; }
+  else while (t >= j[i].ms) t -= j[i++].ms;
+  const a = teljesPoz(j[i ? i - 1 : 0].p), b = teljesPoz(j[i].p), u = t / j[i].ms, s = lagy(u);
+  const kozte = (m, n) => m + (n - m) * s;
+  const x = kozte(a.x, b.x), p = {};
+  for (const k of PONTOK) p[k] = [kozte(a[k][0], b[k][0]) + x, kozte(a[k][1], b[k][1])];
+  const nez = [kozte(a.nez[0], b.nez[0]), kozte(a.nez[1], b.nez[1])];
+  const all = j[i].s, v = { ...vaz(p, all.oldal), x, nez, huny: all.huny }, n = szint;
+  szinpad.innerHTML = vonal([10,320],[390,320],2,"#999") +
+    (n === 2 && f.hatter ? f.hatter(all, u, ido) : "") + ember(v) +
+    (n >= 1 && f.kellek ? f.kellek(v, all, u, ido) : "");
+  document.getElementById("csik").style.width = Math.min(100, ido % (teljes + SZUNET) / teljes * 100) + "%";
+}
+
+/* ---------- További foglalkozások ----------
+   F(név, x, jelenet, háttér, kellék, opciók): a figura besétál x-re, majd lejátssza a jelenetet.
+   k(ms, póz, állapot) mozdulat; k.h ugyanez kitartva; k.v ismételt váltakozás két póz között;
+   k.kor körkörös kézmozgás; k.x(új x) ugyanez máshol állva. */
+function mozgato(x, alap, all) {
+  const k = (ms, p = {}, s = {}) => K(ms, { x, ...alap, ...p }, { ...all, ...s });
+  k.h = (ms, p, s) => [k(450, p, s), k(ms, p, s)];
+  k.v = (n, ms, p, p1, p2, s) => ism(n, k(ms, { ...p, ...p1 }, s), k(ms, { ...p, ...p2 }, s));
+  k.kor = (n, ms, kulcs, c, rx, ry, p, s) => korben(n, ms, kulcs, c, rx, ry, { x, ...alap, ...p }, { ...all, ...s });
+  k.seta = (x0, x1, p, s) => seta(x0, x1, { ...alap, ...p }, { ...all, ...s });
+  k.x = uj => mozgato(uj, alap, all);
+  k.hajol = s => k.h(600, { ny:[200,185], cs:[200,224], bk:[180,250], jk:[220,250], nez:[0,6] }, s);
+  k.int = s => [k(350, { jk:[262,100] }, s), k.v(2, 200, {}, { jk:[278,108] }, { jk:[248,104] }, s)];
+  k.homlok = s => [k(400, { jk:[222,112] }, s), k.v(2, 230, {}, { jk:[180,112] }, { jk:[222,112] }, s)];
+  k.orul = s => k.v(2, 220, {}, emel(22, { bk:[150,90], jk:[250,90] }), { bk:[150,95], jk:[250,95] }, s);
+  k.jo = s => k.h(700, { jk:[258,170], ny:[200,142] }, { ...s, jo:1 });
+  return k;
+}
+const emel = (dy, p = {}) => Object.fromEntries(Object.entries({ ...ALAP, ...p }).map(([k, a]) => [k, k === "nez" ? a : plusz(a, 0, -dy)]));
+function F(nev, x, jelenet, hatter, kellek, o = {}) {
+  const k = mozgato(x, o.alap || {}, o.all || {});
+  const be = o.be === false ? [] : seta(-200, x, o.bep || {}, { ...o.all, ...o.be });
+  FOGLALKOZASOK.push({ nev, jelenet: [be, jelenet(k)].flat(Infinity), hatter,
+    kellek: (v, s, u, t) => (kellek ? kellek(v, s, u, t, v.bkez, v.jkez, v.fej) : "") + (s.jo ? vonal(v.jkez, plusz(v.jkez, 0, -16), 6) : "") });
+}
+const ULO = { cs:[200,250], ny:[200,177], bl:[158,318], jl:[242,318] };              // szemből ül
+const ULOJ = { cs:[185,252], ny:[190,178], bl:[230,318], jl:[242,318] };             // jobbra fordulva ül (állapot: oldal)
+const TERD = { cs:[196,262], ny:[222,200], bl:[150,318], jl:[236,318] };             // guggol, előrehajol
+const HAJT = { cs:[196,224], ny:[222,154] };                                          // kissé előrehajol
+const forg = (p, fok, s) => `<g transform="translate(${p}) rotate(${fok})">${s}</g>`;
+const szog = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+const koz = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+const FA = "#a0522d", FEM = "#8f9ba8", PIROS = "#c0392b", KEK = "#3b82c4", BOR = "#ffe0bd", ZOLD = "#2e9e4f", SARGA = "#f1c40f";
+const asztal = (x, w, y = 234, szin = "#d8a657") => teglalap(x, y, w, 10, szin) + vonal([x+8,y+10],[x+8,319],6) + vonal([x+w-8,y+10],[x+w-8,319],6);
+const alak = (x, o = {}) => { const y = o.y || 0;
+  return ut(`M${x} ${180+y} V${255+y} M${x-16} 319 L${x} ${255+y} L${x+16} 319 M${x-20} ${235+y} L${x} ${195+y} L${x+20} ${235+y}`, "none", INK, 5) + kor([x,158+y],21,BOR) +
+    kor([x-8,154+y],2,INK) + kor([x+3,154+y],2,INK) + ut(o.rossz ? `M${x-10} ${170+y} q7 -7 14 0` : `M${x-10} ${165+y} q7 7 14 0`); };
+const szek = (x = 200) => teglalap(x-32,256,64,9,"#95a5a6") + vonal([x-24,265],[x-28,319],5,"#7f8c8d") + vonal([x+24,265],[x+28,319],5,"#7f8c8d");
+const foci = (x, y, r = 14) => kor([x,y],r,"#fff") + kor([x,y],r*.35,INK);
+const szikra = (x, y, t, szin = "#f39c12") => [0,1,2,3,4].map(k => { const a = k*1.3 + t/60, r = 8 + (t/7 + k*9) % 22;
+  return vonal([x+Math.cos(a)*r, y+Math.sin(a)*r], [x+Math.cos(a)*(r+7), y+Math.sin(a)*(r+7)], 3, szin); }).join("");
+const sapka = (f, szin, sild = 1) => ut(`M${f[0]-25} ${f[1]-9} q2 -26 25 -26 t25 26 z`, szin) + (sild ? vonal([f[0]+10,f[1]-9],[f[0]+38,f[1]-7],5,szin) : "");
+const kalap = (f, szin) => ut(`M${f[0]-18} ${f[1]-14} q2 -26 18 -22 q16 -4 18 22 z`, szin) + vonal([f[0]-36,f[1]-14],[f[0]+36,f[1]-14],6,szin);
+const kalapacs = (v, szin = "#566573", h = 28, w = 12) => { const c = tovabb(v.jkonyok, v.jkez, h);
+  return vonal(v.jkez, c, 5, FA) + forg(c, szog(v.jkez, c), teglalap(-6,-w,12,2*w,szin)); };
+const hang = (n, t) => [[50,110],[340,90],[80,170],[320,150]].slice(0, n).map(([x,y],i) => szoveg(x, y + Math.sin(t/160+i)*10, i%2 ? "♫" : "♪", 34)).join("");
+const mikrofon = j => vonal(j, plusz(j,-6,-16), 6, "#333") + kor(plusz(j,-8,-22), 7, "#888");
+const konyv = (c, szin = PIROS) => ut(`M${c[0]} ${c[1]} l-22 -8 v26 l22 8 l22 -8 v-26 z M${c[0]} ${c[1]} v26`, szin);
+const letra = (x) => ut(`M${x-16} 319 V95 M${x+16} 319 V95` + [120,150,180,210,240,270,300].map(y => `M${x-16} ${y} h32`).join(""), "none", "#b9773f", 5);
+const lo = (t, fut) => { const m = fut ? Math.sin(t/70)*14 : 0, y = fut ? Math.abs(Math.sin(t/70))*-6 : 0;
+  return `<g transform="translate(0 ${y})">` + ut(`M140 240 L${125-m} 316 M155 245 L${160+m} 316 M245 245 L${235+m} 316 M258 240 L${272-m} 316`,"none","#8b5a2b",9) +
+    ut("M135 215 q60 -14 115 0 l28 -46 l12 -10 l4 14 l26 20 l-6 12 l-26 -4 l-20 40 q-60 24 -133 6 z","#a86f3c") + ut("M250 212 q4 -30 30 -46","none","#4a2c20",7) + ut("M135 218 q-24 10 -22 42","none","#4a2c20",7) + kor([298,184],2.5,INK) + "</g>"; };
+const kutya = (x, y) => ut(`M${x} ${y} v-22 h44 v22 M${x+8} ${y-22} v22 M${x+36} ${y-22} v22`,"#b9773f",INK,4) + kor([x+52,y-32],13,"#b9773f") + kor([x+56,y-35],2,INK) + ut(`M${x+42} ${y-40} l-6 16`,"none","#6b4423",7) + ut(`M${x} ${y-20} l-12 -12`,"none","#b9773f",5);
+const barany = (x, y = 319) => vonal([x-10,y-16],[x-10,y],4) + vonal([x+10,y-16],[x+10,y],4) + [[-14,-24],[0,-30],[14,-24],[0,-20]].map(d => kor(plusz([x,y],...d),11,"#fff","#bbb",2)).join("") + kor([x+25,y-32],8,"#444");
+const hullam = (y, t, szin = "#9fd3f0") => { let d = `M0 ${y}`; for (let i = 0; i < 9; i++) d += ` q12.5 ${-9*Math.cos(t/400+i)} 25 0 t25 0`; return `<path d="${d} V340 H0 Z" fill="${szin}" opacity=".75"/>`; };
+
+/* ----- Gyógyítás ----- */
+F("fogorvos", -40, k => [
+  k.h(300,{bk:[186,134],jk:[214,134]}),
+  k.h(900,{...HAJT,jk:[296,186],bk:[270,196],nez:[6,3]},{m:1,e:"tukor"}),
+  k(400,{...HAJT,jk:[290,180],nez:[6,3]},{m:1,e:"furo"}),
+  k.v(6,90,{...HAJT,bk:[270,196],nez:[6,3]},{jk:[296,188]},{jk:[299,184]},{m:1,e:"furo",zaj:1}),
+  k(500,{...HAJT,jk:[292,188],bk:[280,196],nez:[6,3]},{m:1,e:"fogo"}),
+  k.v(3,220,{cs:[190,224],bk:[285,196],nez:[6,3]},{ny:[196,150],jk:[284,184]},{ny:[216,153],jk:[294,188]},{m:1,e:"fogo"}),
+  k(180,{ny:[180,150],cs:[192,224],jk:[250,120]},{m:1,e:"fogo",fog:1}), k.h(1200,{jk:[250,115],nez:[5,-3]},{m:1,e:"fogo",fog:1})],
+  s => ut("M262 214 L350 236 L372 160 M320 232 v80 M296 316 h50","none","#7fb3d5",12) + ut("M276 200 L340 222 L380 262 L378 300","none",INK,5) + kor([262,192],20,BOR) + kor([258,184],2.5,INK) + (s.m ? kor([250,196],7,PIROS) : ""),
+  (v,s,u,t,b,j,f) => (s.m ? ut(`M${f[0]-16} ${f[1]+2} h32 l-4 16 h-24 z`,"#aee1f5") : "") +
+    (s.e === "tukor" ? vonal(j,plusz(j,8,-3),4,FEM)+kor(plusz(j,12,0),6,"#dff") : s.e === "furo" ? ut(`M${j} l-18 -10 M${j} l8 4`,"none",FEM,7)+(s.zaj?szoveg(j[0]-10,j[1]-34,"zzz",20,KEK):"") : s.e === "fogo" ? ut(`M${plusz(j,-10,-6)} L${plusz(j,12,4)} M${plusz(j,-10,6)} L${plusz(j,12,-2)}`,"none",FEM,4) : "") +
+    (s.fog ? ut(`M${j[0]+12} ${j[1]-8} h14 q2 10 -2 18 l-4 -7 l-5 7 q-5 -8 -3 -18 z`,"#fff") : ""));
+
+F("állatorvos", -40, k => [
+  k(500,{...HAJT,jk:[286,196],nez:[6,3]}), k.v(3,220,{...HAJT,nez:[6,3]},{jk:[296,190]},{jk:[274,196]}),
+  k.h(900,{...HAJT,jk:[280,212],nez:[0,5]},{e:"szt"}),
+  k.h(500,{jk:[250,130],nez:[4,-3]},{e:"inj"}), k.h(700,{...HAJT,jk:[268,210],nez:[6,4]},{e:"inj"}),
+  k.kor(3,150,"jk",[278,212],14,12,{...HAJT,bk:[262,220],nez:[6,4]},{e:"fasli"}),
+  k.v(2,220,{...HAJT,nez:[6,3],},{jk:[296,190]},{jk:[274,196]},{kotes:1}), k.h(700,{jk:[262,185]},{kotes:1,e:"csont"})],
+  s => asztal(228,120) + kutya(256,234) + (s.kotes ? teglalap(262,212,12,20,"#fff") : ""),
+  (v,s,u,t,b,j,f) => s.e === "szt" ? ut(`M${f[0]-18} ${f[1]+4} Q${f[0]} 240 ${j}`,"none","#566573",4)+kor(j,8,"#bdc3c7") : s.e === "inj" ? teglalap(j[0]-5,j[1]-14,10,24,"#dff")+vonal(plusz(j,0,10),plusz(j,0,24),2)+vonal(plusz(j,0,-14),plusz(j,0,-24),3)+vonal(plusz(j,-6,-24),plusz(j,6,-24),3) :
+    s.e === "csont" ? vonal(plusz(j,0,0),plusz(j,24,0),7,"#eee")+[0,24].map(d=>kor(plusz(j,d,-4),4,"#eee")+kor(plusz(j,d,4),4,"#eee")).join("") : s.e ? kor(j,8,"#fff") : "");
+
+F("mentős", -60, k => [
+  k(500,{...TERD,jk:[270,270],nez:[6,4]},{}), k.h(700,{...TERD,ny:[238,215],jk:[272,285],bk:[250,280],nez:[0,5]}),
+  k.v(8,170,{...TERD,nez:[5,5]},{bk:[272,272],jk:[276,272],ny:[232,196]},{bk:[272,288],jk:[276,288],ny:[238,210]},{nyom:1}),
+  k.h(600,{...TERD,ny:[230,196],jk:[262,190],bk:[256,196],nez:[2,5]},{ora:1}),
+  k.v(4,170,{...TERD,nez:[5,5]},{bk:[272,272],jk:[276,272],ny:[232,196]},{bk:[272,288],jk:[276,288],ny:[238,210]},{nyom:1}),
+  k.h(500,{...TERD,jk:[300,262],bk:[262,262]},{el:1}), k.orul({el:1})],
+  s => ut("M176 306 h92 M268 306 l34 -12 M268 306 l36 6","none",INK,5) + kor([s.el?160:156,s.el?288:302],17,BOR) + kor([152,s.el?286:300],2,INK) + ut("M330 319 v-54 h60 v54 z","#fff") + ut("M352 292 h20 M362 282 v20","none",PIROS,7),
+  (v,s,u,t,b,j,f) => teglalap(v.x+215,290,0,0) + sapka(f,PIROS,0) + ut(`M${f[0]-6} ${f[1]-22} h12 M${f[0]} ${f[1]-28} v12`,"none","#fff",4));
+
+F("gyógyszerész", -40, k => [
+  k.h(900,{bk:[180,185],jk:[214,180],nez:[0,5]},{rp:1}), k(400,{bk:[180,185],jk:[230,100],nez:[4,-4],ny:[204,143]}),
+  k.h(400,{jk:[272,112],ny:[212,145],nez:[6,-4]}), k.h(700,{jk:[226,168],nez:[2,5]},{uveg:1}),
+  k.kor(4,140,"jk",[262,200],9,5,{...HAJT,bk:[248,225],nez:[5,4]},{torő:1}),
+  k.v(4,240,{...HAJT,bk:[240,226],nez:[5,5]},{jk:[250,222]},{jk:[272,222]},{szamol:1}),
+  k.h(900,{jk:[284,190],ny:[212,149],nez:[6,0]},{zacsko:1})],
+  s => asztal(214,150) + ut("M240 70 h130 M240 110 h130","none",FA,5) + [250,275,300,325,350].map((x,i)=>teglalap(x,48+(i%2)*4,14,20-(i%2)*4,[KEK,ZOLD,PIROS,SARGA,"#9b59b6"][i])+teglalap(x,90,14,18,["#9b59b6",SARGA,KEK,PIROS,ZOLD][i])).join("") + alak(350,{y:10,rossz:1}),
+  (v,s,u,t,b,j) => s.rp ? teglalap(b[0]+2,b[1]-24,32,34,"#fff")+szoveg(b[0]+18,b[1]-4,"Rp",14) : s.uveg ? teglalap(j[0]-8,j[1]-20,16,26,"#b9773f")+teglalap(j[0]-6,j[1]-27,12,7,"#fff") : s.torő ? ut(`M${v.x+246} 208 h34 q0 24 -17 24 t-17 -24 z`,"#eee")+vonal(j,[v.x+263,222],6,"#bbb") : s.szamol ? [0,1,2,3].map(i=>kor([v.x+248+i*10,229],4,i%2?PIROS:"#fff")).join("") : s.zacsko ? teglalap(j[0]-4,j[1]-4,28,34,"#fff")+ut(`M${j[0]+4} ${j[1]+14} h12 m-6 -6 v12`,"none",ZOLD,4) : "");
+
+F("szemész", -40, k => [
+  k.h(500,{jk:[280,110],ny:[208,146],nez:[6,-2]},{palca:1}), k.h(500,{jk:[280,130],ny:[208,146],nez:[6,-1]},{palca:1}), k.h(500,{jk:[280,155],ny:[208,146],nez:[-6,0]},{palca:1}),
+  k.h(500,{jk:[212,118],bk:[178,215]}), k.h(600,{bk:[188,118],jk:[228,218]}),
+  k.h(700,{bk:[160,170],jk:[150,162],ny:[186,147],nez:[-6,0]},{lampa:1}),
+  k.h(400,{bk:[172,130],jk:[228,130]},{szem:1}), k.h(900,{bk:[172,116],jk:[228,116]},{szem:1}), k.jo({szem:2})],
+  () => teglalap(290,70,80,120,"#fff") + ["E","F P","T O Z","L P E D"].map((x,i)=>szoveg(330,100+i*26,x,28-i*6)).join("") + alak(60,{y:4}),
+  (v,s,u,t,b,j,f) => (s.palca ? vonal(j,plusz(j,46,-12),3,FA) : "") + (s.lampa ? vonal(j,plusz(j,-16,-2),7,SARGA) : "") + (s.szem ? (c => kor(plusz(c,-10,0),9,"none",INK,3)+kor(plusz(c,10,0),9,"none",INK,3))(s.szem === 1 ? koz(b,j) : plusz(f,0,-4)) : ""));
+
+F("masszőr", -50, k => [
+  k.v(2,180,{},{bk:[190,190],jk:[206,196]},{bk:[204,196],jk:[192,190]},{olaj:1}), k.h(100,{bk:[178,150],jk:[222,150],ny:[200,140]}),
+  k.v(5,300,{nez:[5,5]},{bk:[250,224],jk:[268,224],ny:[220,156],cs:[194,224]},{bk:[270,224],jk:[292,224],ny:[230,160],cs:[198,226]}),
+  k.v(8,100,{...HAJT,nez:[5,5]},{bk:[262,205],jk:[284,224]},{bk:[262,224],jk:[284,205]}),
+  k.kor(3,150,"jk",[285,222],12,5,{...HAJT,bk:[262,224],nez:[5,5]}), k.homlok(), k.v(2,200,{},{bk:[180,180],jk:[220,180]},{bk:[186,170],jk:[214,190]})],
+  () => asztal(200,170,244,"#eee") + ut("M225 236 H325 L372 238","none",INK,6) + kor([212,230],14,BOR) + ut("M285 232 h52 v10 h-52 z","#aed6f1"),
+  (v,s,u,t,b,j) => s.olaj ? kor(plusz(koz(b,j),0,-12),4,SARGA) : "");
+
+/* ----- Iskola, iroda, közélet ----- */
+F("tanár", -30, k => [
+  k.int(), k(400,{jk:[262,130],nez:[6,0]},{kreta:1}), k.v(4,170,{ny:[208,146],nez:[6,0]},{jk:[268,120]},{jk:[284,140]},{kreta:1,ir:1}),
+  k.h(700,{jk:[280,150],bk:[160,205],ny:[196,145],nez:[-6,0]},{ir:2,palca:1}), k.v(2,200,{ny:[196,145],nez:[-6,0]},{jk:[282,142]},{jk:[280,152]},{ir:2,palca:1}),
+  k.h(700,{bk:[170,215],jk:[240,100],nez:[-5,3]},{ir:2}), k.v(3,170,{nez:[-5,3]},{jk:[232,104]},{jk:[250,104]},{ir:2}),
+  k.h(700,{bk:[182,185],jk:[218,185],nez:[0,5]},{ir:2,konyv:1}), k.v(4,160,{bk:[182,185],nez:[0,5]},{jk:[212,186]},{jk:[224,192]},{ir:2,konyv:1,toll:1})],
+  s => teglalap(255,90,125,90,"#2d5a43",FA,6) + (s.ir ? szoveg(312,130,"2+2=",26,"#fff") : "") + (s.ir > 1 ? szoveg(352,165,"4",26,"#fff") : ""),
+  (v,s,u,t,b,j) => (s.kreta ? vonal(j,plusz(j,8,-5),5,"#ddd") : "") + (s.palca ? vonal(j,plusz(j,48,-20),3,FA) : "") + (s.konyv ? konyv(koz(b,j),"#fff") : "") + (s.toll ? vonal(j,plusz(j,8,-18),4,PIROS) : ""));
+
+F("könyvtáros", -40, k => [
+  k.v(3,350,{nez:[5,-4]},{jk:[268,110]},{jk:[284,128],ny:[208,146]}), k(400,{jk:[250,150]},{konyv:1}),
+  k.h(200,{bk:[186,180],jk:[212,180],nez:[0,5]},{konyv:1}), k(300,{bk:[180,176],jk:[212,176],ny:[196,150]},{konyv:2}),
+  k.h(700,{jk:[208,136],bk:[170,215],nez:[-6,0]}), k.h(800,{jk:[208,136],bk:[170,215],ny:[192,146],nez:[-6,0]},{pszt:1}),
+  k(400,{jk:[246,170],nez:[4,5]},{pecset:1,le:1}), k.v(3,170,{bk:[236,222],nez:[4,5],...HAJT},{jk:[256,190]},{jk:[256,218]},{pecset:1,le:1}), k.h(700,{jk:[282,185],ny:[208,147],nez:[6,0]},{konyv:1})],
+  s => ut("M270 60 h110 v170 h-110 z M270 115 h110 M270 172 h110","#e3bd8a",FA,5) + [0,1,2].map(r=>[0,1,2,3,4,5].map(i=>teglalap(276+i*16,[76,130,188][r]+(i%3)*4,11,38-(i%3)*4,[PIROS,KEK,ZOLD,SARGA,"#9b59b6"][(i+r)%5],INK,1.5)).join("")).join("") + asztal(190,70,236),
+  (v,s,u,t,b,j) => (s.pszt ? szoveg(v.x+130,110,"Psszt!",26,PIROS) : "") + (s.konyv ? konyv(s.konyv === 1 ? plusz(j,6,-8) : koz(b,j),KEK) : "") + (s.le ? teglalap(v.x+236,222,42,10,PIROS) : "") + (s.pecset ? vonal(plusz(j,0,-10),j,6,FA)+teglalap(j[0]-9,j[1],18,7,"#333") : ""));
+
+F("programozó", 0, k => [
+  k(500), k.v(8,110,{nez:[4,2]},{bk:[236,218],jk:[256,228]},{bk:[236,228],jk:[256,218]},{kod:1}),
+  k.h(700,{jk:[208,140],bk:[230,226],nez:[5,2]},{kod:2}), k.v(3,170,{bk:[230,226],nez:[5,2]},{jk:[206,90]},{jk:[218,96]},{kod:2}),
+  k.h(900,{jk:[212,144],bk:[230,226]},{kod:2,kave:1}), k.h(500,{jk:[240,95],ny:[190,172],nez:[0,-4]},{kod:2,otlet:1}),
+  k.v(9,80,{nez:[4,2]},{bk:[236,216],jk:[256,229]},{bk:[236,229],jk:[256,216]},{kod:3}), k(250,{jk:[262,232]},{kod:3}), k.h(900,{bk:[140,110],jk:[240,100],ny:[182,178]},{kod:4})],
+  s => szek(185) + asztal(225,150,238) + teglalap(272,160,86,62,"#222") + vonal([315,222],[315,238],8) + (s.kod ? [0,1,2,3].slice(0,s.kod+1).map(i=>vonal([282+(i%2)*10,175+i*11],[310+(i*13)%30,175+i*11],3,"#58d68d")).join("") : "") + (s.kod === 4 ? szoveg(340,205,"✓",30,"#58d68d") : ""),
+  (v,s,u,t,b,j,f) => teglalap(232,232,38,5,"#666") + (s.kave ? ut(`M${j} h-4 v-12 h18 v16 h-14`,"#fff") : "") + (s.otlet ? kor([f[0],f[1]-48],11,SARGA)+vonal([f[0],f[1]-36],[f[0],f[1]-30],6) : ""),
+  { alap:{...ULOJ, bk:[236,222], jk:[256,222]}, all:{oldal:1}, be:false });
+
+F("író", 0, k => [
+  k.h(700,{jk:[210,142],nez:[0,-5]},{}), k.v(5,150,{bk:[232,230],nez:[4,5]},{jk:[244,226]},{jk:[262,230]},{toll:1}),
+  k.h(600,{jk:[250,200],nez:[4,4],ny:[186,178]},{toll:1}), k.v(3,150,{nez:[2,5]},{bk:[216,196],jk:[230,206]},{bk:[222,206],jk:[224,196]},{gomb:1}),
+  k(300,{jk:[180,120]},{gomb:1}), k(200,{jk:[270,170]},{gomb:1}), k.h(700,{jk:[210,142],nez:[0,-5]},{ki:1}), k.h(100,{jk:[240,95]},{ki:1}),
+  k.v(8,120,{bk:[232,230],nez:[4,5]},{jk:[244,226]},{jk:[264,230]},{toll:1,ki:1}), k.h(900,{bk:[232,170],jk:[262,170],nez:[4,0]},{lap:1,ki:1})],
+  s => szek(185) + asztal(222,120,238) + teglalap(236,234,34,4,"#fff") + teglalap(350,285,34,34,"#7f8c8d") + kor([340,312],6,"#fff") + (s.ki ? kor([366,284],7,"#fff") : ""),
+  (v,s,u,t,b,j) => s.toll ? ut(`M${j} q4 -30 22 -40 q2 24 -22 40`,"#fff") : s.gomb ? kor(koz(b,j),9,"#fff") : s.lap ? teglalap(b[0],b[1]-22,32,42,"#fff")+[0,1,2,3].map(i=>vonal([b[0]+5,b[1]-14+i*8],[b[0]+26,b[1]-14+i*8],2)).join("") : "",
+  { alap:{...ULOJ, bk:[236,226], jk:[252,226]}, all:{oldal:1}, be:false });
+
+F("bíró", 0, k => [
+  k.h(500,{bk:[176,205],jk:[224,205],nez:[0,5]},{irat:1}), k.h(500,{jk:[256,170],nez:[6,0]}), k.h(500,{bk:[144,170],nez:[-6,0]}),
+  k.v(2,300,{},{ny:[206,178]},{ny:[194,178]}), k(350,{jk:[250,120]},{kal:1}), k.v(3,170,{},{jk:[250,222]},{jk:[250,170]},{kal:1}),
+  k.h(900,{bk:[170,170],jk:[230,170],ny:[200,172]},{irat:1}), k.h(700,{jk:[276,150],nez:[6,0]}), k(300,{jk:[250,120]},{kal:1}), k.v(1,170,{},{jk:[250,222]},{jk:[250,200]},{kal:1})],
+  () => teglalap(110,236,180,83,"#8b5a2b") + ut("M200 262 v34 M180 268 h40 M172 284 h16 l-8 -16 z M212 284 h16 l-8 -16 z","none",SARGA,3),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-26} ${f[1]+18} q-10 -44 26 -46 q36 2 26 46 q-10 -4 -8 -26 q-18 -12 -36 0 q2 22 -8 26 z`,"#fff") + (s.kal ? kalapacs(v,FA,18,10) : "") + (s.irat ? teglalap(b[0],b[1]-24,j[0]-b[0],36,"#fff") : ""),
+  { alap:{...ULO, bk:[165,234], jk:[235,234]}, be:false });
+
+F("rendőr", -10, k => [
+  k.h(500,{jk:[224,106]}), k.h(500,{jk:[208,134]},{sip:1}), k.h(900,{jk:[262,130],bk:[170,215],nez:[6,0]},{stop:1}),
+  k.v(4,220,{jk:[262,130],nez:[-6,0]},{bk:[120,150]},{bk:[168,130]},{}), k.h(500,{bk:[110,150],jk:[290,150]}),
+  k.h(400,{jk:[208,134]},{sip:1}), k.h(500,{jk:[282,140],nez:[6,0]}),
+  k.v(4,150,{bk:[180,192],nez:[0,5]},{jk:[206,188]},{jk:[220,196]},{blokk:1}), k.h(900,{jk:[284,180],nez:[6,0]},{cetli:1}), k.h(500,{jk:[224,106]})],
+  () => ut("M306 300 q0 -28 22 -30 l12 -24 h50 v54 z","#5dade2") + ut("M345 268 l8 -16 h40 v16 z","#eaf6ff") + kor([332,304],14,"#444"),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-30} ${f[1]-24} q30 -22 60 0 l-8 14 h-44 z`,"#1f3a5f") + kor(plusz(f,0,-20),4,SARGA) + (s.sip ? vonal(plusz(j,-6,0),plusz(j,6,0),7,"#777")+szoveg(f[0]+60,f[1],"fíí!",20,PIROS) : "") + (s.stop ? ut(`M${j} v-16 M${j} l6 -14 M${j} l-6 -14 M${j} l-11 -4`,"none",INK,4) : "") +
+    (s.blokk ? teglalap(b[0]-4,b[1]-14,28,34,"#fff")+vonal(j,plusz(j,8,-16),3,KEK) : "") + (s.cetli ? teglalap(j[0]-2,j[1]-10,22,28,"#fff") : ""));
+
+F("nyomozó", -120, k => { const h={cs:[196,232],ny:[222,168]}, m={nagyito:1}; return [
+  k.h(500,{...h,jk:[270,250],nez:[5,5]},m), k.seta(-120,-50,{...h,jk:[270,250],nez:[5,5]},m), k.x(-50).h(900,{...TERD,jk:[276,285],nez:[5,5]},m),
+  k.x(-50).h(700,{jk:[214,140],nez:[-5,-3]}), k.x(-50).v(4,150,{bk:[180,192],nez:[0,5]},{jk:[206,188]},{jk:[220,196]},{jegyzet:1}),
+  k.seta(-50,20,{...h,jk:[270,250],nez:[5,5]},m), k.x(20).h(500,{...TERD,jk:[272,290],nez:[5,5]}), k.x(20).h(1000,{jk:[256,120],nez:[5,-3]},{kulcs:1}), k.x(20).h(700,{jk:[288,140],nez:[6,0]},{kulcs:1})]; },
+  s => [150,185,215,250].map((x,i)=>`<ellipse cx="${x}" cy="${314-(i%2)*6}" rx="9" ry="4" fill="#8b5a2b"/>`).join("") + teglalap(340,170,50,149,"#c98b5a") + kor([350,250],4,SARGA) + (s.kulcs ? "" : kor([292,312],5)),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-32} ${f[1]-8} q6 -30 32 -30 t32 30 q-32 -10 -64 0 z`,"#a67c52") + (s.nagyito ? vonal(j,plusz(j,8,8),6,FA)+kor(plusz(j,18,18),14,"#dff6ffaa",INK,4) : "") + (s.jegyzet ? teglalap(b[0]-2,b[1]-12,24,30,"#fff")+vonal(j,plusz(j,8,-14),3) : "") + (s.kulcs ? kor(plusz(j,0,-8),6)+ut(`M${j[0]} ${j[1]-2} v18 h6 m-6 -6 h6`) : ""));
+
+F("riporter", -30, k => [
+  k.v(2,250,{},{jk:[206,110]},{jk:[192,106]}), k.h(700,{jk:[214,140],bk:[160,185]},{mik:1}), k.v(2,300,{jk:[214,142]},{bk:[140,160]},{bk:[165,190]},{mik:1}),
+  k.h(1100,{jk:[290,150],ny:[210,147],nez:[6,0]},{mik:1}), k.v(2,200,{jk:[290,150],nez:[6,0]},{ny:[210,150]},{ny:[210,146]},{mik:1}),
+  k.h(700,{jk:[216,140],nez:[6,0]},{mik:1}), k.h(1000,{jk:[290,150],ny:[210,147],nez:[6,0]},{mik:1}), k.h(600,{jk:[214,140],bk:[150,120]},{mik:1})],
+  () => alak(318) + teglalap(30,210,44,30,"#444") + kor([80,225],9,"#aed6f1") + ut("M52 240 L36 319 M52 240 V319 M52 240 L70 319","none","#666",4),
+  (v,s,u,t,b,j) => s.mik ? forg(j, j[0] > v.x+250 ? 70 : 0, mikrofon([0,0])) : "");
+
+F("meteorológus", -40, k => [
+  k.h(600,{jk:[280,120],nez:[6,-1]},{}), k.kor(2,200,"jk",[272,140],16,16,{ny:[208,146],nez:[-5,0]}), k.h(700,{bk:[150,130],jk:[250,130],nez:[0,-5]}),
+  k.v(6,110,{nez:[0,-3]},{bk:[160,150],jk:[240,170]},{bk:[160,170],jk:[240,150]},{eso:1}), k.h(900,{jk:[214,165],bk:[190,185],nez:[0,-5]},{eso:1,ernyo:1}),
+  k.v(4,110,{cs:[200,222]},{bk:[180,180],jk:[222,180],ny:[196,148]},{bk:[178,176],jk:[224,176],ny:[204,148]},{ho:1}),
+  k.homlok({nap:1}), k.h(700,{bk:[150,110],jk:[250,110],nez:[0,-4]},{nap:1})],
+  s => ut("M262 150 q10 -40 50 -34 q30 -14 60 14 q22 20 -4 40 q-20 26 -58 22 q-40 4 -48 -42 z","#cfe8b0") + kor([290,140],10,SARGA) + ut("M322 168 a10 10 0 0 1 4 -18 a12 12 0 0 1 24 4 a8 8 0 0 1 0 14 z","#fff"),
+  (v,s,u,t,b,j) => (s.eso ? [0,1,2,3,4,5,6,7].map(i=>{const x=70+i*32,y=40+(t/3+i*47)%230;return s.ernyo&&Math.abs(x-v.x-214)<60&&y>75?"":vonal([x,y],[x-3,y+12],3,KEK);}).join("") : "") + (s.ho ? [0,1,2,3,4,5,6].map(i=>szoveg(70+i*34,50+(t/12+i*47)%230,"❄",18,KEK)).join("") : "") + (s.nap ? kor([80,70],22,SARGA)+szikra(80,70,0,SARGA) : "") +
+    (s.ernyo ? vonal(j,plusz(j,0,-98),4)+ut(`M${j[0]-58} ${j[1]-70} q58 -66 116 0 q-14 -10 -29 0 q-14 -10 -29 0 q-14 -10 -29 0 q-14 -10 -29 0 z`,PIROS) : ""));
+
+F("testőr", -60, k => [
+  k.h(500,{bk:[190,200],jk:[210,200]}), k.h(600,{bk:[190,200],jk:[210,200],nez:[-7,0]}), k.h(600,{bk:[190,200],jk:[210,200],nez:[7,0]}),
+  k.h(1000,{jk:[226,122],bk:[190,200],nez:[4,0]}), k.h(700,{jk:[268,140],bk:[170,210],nez:[6,0]},{stop:1}),
+  k.seta(-60,20,{jk:[258,170],bk:[130,180]}), k.x(20).v(1,150,{},{ny:[200,148]},{ny:[200,148]}), k.x(20)(180,{cs:[215,215],ny:[232,150],bk:[140,130],jk:[290,120],bl:[165,318],jl:[260,318]}), k.x(20).h(1000,{cs:[215,215],ny:[232,150],bk:[140,130],jk:[290,120],bl:[165,318],jl:[260,318],nez:[6,0]}),
+  k.x(20).h(700,{jk:[226,122],bk:[190,200],nez:[4,0]})],
+  () => alak(66) + szoveg(66,138,"★",26,SARGA),
+  (v,s,u,t,b,j,f) => teglalap(f[0]-17,f[1]-10,15,9,INK) + teglalap(f[0]+1,f[1]-10,15,9,INK) + vonal([f[0]-20,f[1]-8],[f[0]+20,f[1]-8],2) + ut(`M${f[0]+22} ${f[1]} q10 8 2 16 q8 6 0 14`,"none","#777",2) + ut(`M${v.vall[0]} ${v.vall[1]} l-4 6 l4 24 l4 -24 z`,INK));
+
+/* ----- Közlekedés ----- */
+F("pilóta", 0, k => [
+  k.h(300,{bk:[176,118],jk:[224,118],ny:[200,176]}), k.v(3,220,{nez:[3,-5]},{jk:[238,105]},{jk:[250,105]},{fej:1}), k.h(600,{jk:[214,142]},{fej:1}),
+  k(500,{bk:[176,226],jk:[250,232]},{fej:1,korm:1}), k(700,{bk:[176,212],jk:[224,212],ny:[200,184],cs:[200,252]},{fej:1,korm:1,megy:1}),
+  k.h(600,{bk:[180,214],jk:[220,214],ny:[200,188],nez:[0,-4]},{fej:1,korm:1,megy:1}),
+  k.h(700,{bk:[166,232],jk:[222,204],ny:[182,182]},{fej:1,korm:1,megy:1}), k.h(700,{bk:[178,204],jk:[234,232],ny:[218,182]},{fej:1,korm:1,megy:1}),
+  k.h(500,{bk:[176,220],jk:[224,220]},{fej:1,korm:1,megy:1}), k.h(800,{jk:[224,110],bk:[176,220]},{fej:1,korm:1,megy:1})],
+  (s,u,t) => szek() + ut("M60 200 q10 -120 140 -130 q130 10 140 130","none","#7f8c8d",7) + (s.megy ? [0,1,2].map(i=>{const x=380-(t/8+i*150)%420;return ut(`M${x} ${100+i*34} a10 10 0 0 1 4 -18 a13 13 0 0 1 26 2 a9 9 0 0 1 0 16 z`,"#dceefb","#aac",2);}).join("") : ""),
+  (v,s,u,t,b,j,f) => (s.fej ? ut(`M${f[0]-24} ${f[1]} q0 -32 24 -32 t24 32`,"none","#444",5)+teglalap(f[0]-30,f[1]-6,9,16,"#444")+teglalap(f[0]+21,f[1]-6,9,16,"#444")+ut(`M${f[0]-24} ${f[1]+10} q6 14 18 8`,"none","#444",3) : "") + (s.korm ? (()=>{const c=[200,228],a=Math.abs(j[1]-b[1])>40?0:(j[1]-b[1])/56*57;return vonal(c,[200,262],7,"#444")+forg(c,a,ut("M-28 -16 v22 q28 12 56 0 v-22","none","#444",7));})() : ""),
+  { alap:{...ULO, bk:[176,226], jk:[224,226]}, be:false });
+
+F("utaskísérő", 0, k => [
+  k.h(500,{bk:[180,190],jk:[220,190]}), k.h(700,{bk:[108,160],jk:[292,160]}), k.v(2,350,{},{bk:[118,140],jk:[282,140]},{bk:[140,120],jk:[260,120]}),
+  k.h(400,{bk:[172,200],jk:[228,200],nez:[0,5]},{ov:1}), k.v(2,280,{nez:[0,5]},{bk:[194,200],jk:[206,200]},{bk:[172,200],jk:[228,200]},{ov:1}),
+  k.h(400,{bk:[188,80],jk:[212,80],nez:[0,-4]},{maszk:1}), k.h(900,{bk:[188,130],jk:[212,130]},{maszk:1}),
+  k.v(4,260,{},{bk:[176,222],jk:[262,222],ny:[204,145]},{bk:[176,222],jk:[288,218],ny:[208,146]},{kocsi:1}), k.h(800,{jk:[270,170],bk:[170,205],nez:[5,0]},{pohar:1})],
+  () => ut("M20 90 H380 M20 60 q180 -34 360 0","none","#95a5a6",5) + [50,110,290,350].map(x=>`<rect x="${x-14}" y="120" width="28" height="40" rx="12" fill="#cdeafd" stroke="#7f8c8d" stroke-width="4"/>`).join(""),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-20} ${f[1]-14} q20 -24 40 -6 l-4 8 z`,"#1f3a5f") + ut(`M${v.vall[0]-10} ${v.vall[1]+2} l10 10 l10 -10`,"none",PIROS,6) + (s.ov ? vonal(plusz(b,-16,8),b,7,"#444")+vonal(j,plusz(j,16,8),7,"#444")+teglalap(b[0]-3,b[1]-6,12,12,FEM)+teglalap(j[0]-9,j[1]-5,9,10,FEM) : "") + (s.maszk ? ut(`M${koz(b,j)[0]-12} ${koz(b,j)[1]-6} h24 l-4 16 h-16 z`,SARGA)+vonal(plusz(koz(b,j),0,-6),[koz(b,j)[0],20],2) : "") + (s.kocsi ? teglalap(j[0]-4,j[1],54,76,"#d5dbdb")+kor([j[0]+6,j[1]+84],6,"#444")+kor([j[0]+40,j[1]+84],6,"#444") : "") + (s.pohar ? ut(`M${j[0]-6} ${j[1]-18} h14 l-3 20 h-8 z`,"#aee1f5") : ""));
+
+F("kalauz", -110, k => { const jegy=(x,xx)=>[k.x(x).h(500,{jk:[280,185],nez:[6,2]}), k.x(x).h(400,{bk:[190,170],jk:[214,176],nez:[0,5]},{jegy:1}), k.x(x).v(2,160,{bk:[190,170],nez:[0,5]},{jk:[206,172]},{jk:[212,174]},{jegy:1,lyuk:1}), k.x(x).h(300,{jk:[280,185],nez:[6,2]},{jegy:2})]; return [
+  jegy(-110), k.v(2,200,{},{ny:[190,146]},{ny:[210,146]}), k.seta(-110,20,{jk:[240,100]}), jegy(20), k.x(20).h(300,{jk:[214,150],nez:[0,5]}), k.x(20).h(700,{jk:[208,134]},{sip:1})]; },
+  (s,u,t) => ut("M0 60 H400 M0 95 H400","none","#7f8c8d",5) + [60,150,240,330].map(x=>ut(`M${x} 95 v14 M${x-8} 109 h16 l-3 12 h-10 z`,"none","#7f8c8d",3)).join("") + [178,330].map(x=>teglalap(x-10,190,54,80,PIROS)+kor([x+12,186],18,BOR)+kor([x+6,183],2,INK)+vonal([x+4,240],[x-22,206],5)).join(""),
+  (v,s,u,t,b,j,f) => sapka(f,"#1f3a5f") + ut(`M${v.vall} L${v.cs[0]+16} ${v.cs[1]-6}`,"none","#8b5a2b",4) + teglalap(v.cs[0]+6,v.cs[1]-10,28,24,"#8b5a2b") + (s.jegy ? teglalap((s.jegy===1?b:j)[0]-2,(s.jegy===1?b:j)[1]-8,20,13,"#fff7c0") : "") + (s.lyuk ? ut(`M${j} l-8 -4 M${j} l-8 4 M${j} l16 -6 M${j} l16 6`,"none",FEM,4) : "") + (s.sip ? szoveg(f[0]-62,f[1],"fíí!",20,PIROS) : ""));
+
+F("mozdonyvezető", -10, k => [
+  k(400), k.v(3,350,{bl:[165,318]},{...HAJT,cs:[190,226],jk:[262,240],bk:[230,222],nez:[5,4]},{ny:[190,148],jk:[186,205],bk:[160,195]},{lapat:1}),
+  k.homlok(), k(400,{jk:[236,88],nez:[0,-5]},{fuz:1}), k.v(2,280,{nez:[4,-3]},{jk:[236,120]},{jk:[236,92]},{fuz:1,tu:1}),
+  k.h(400,{jk:[262,185],bk:[170,215]},{kar:1}), k(500,{jk:[284,200],ny:[210,147]},{kar:1,megy:1}), k.h(900,{bk:[128,176],ny:[172,150],jk:[230,200],nez:[-6,0]},{megy:1}), k.v(3,180,{jk:[262,190]},{ny:[196,146]},{ny:[204,149]},{kar:1,megy:1})],
+  (s,u,t) => teglalap(292,150,90,169,"#444") + kor([318,235],20,"#ff9f43") + kor([318,180],11,"#fff") + vonal([318,180],[325,174],2,PIROS) + ut("M92 319 V60 H400","none",PIROS,8) + (s.tu ? szoveg(60,90,"Túú!",26,PIROS) : "") + (s.megy ? [0,1,2].map(i=>vonal([70-(t/5+i*30)%70,332],[90-(t/5+i*30)%70,332],4,"#777")).join("") : ""),
+  (v,s,u,t,b,j,f) => sapka(f,KEK) + (s.lapat ? (a=>vonal(b,a,5,FA)+forg(a,szog(b,a),ut("M0 -11 h20 q8 11 0 22 h-20 z","#566573")+kor([10,-3],6,INK)+kor([16,3],5,INK)))(tovabb(b,j,26)) : "") + (s.fuz ? vonal(j,[j[0],60],3)+vonal(plusz(j,-8,2),plusz(j,8,2),6,FA) : "") + (s.kar ? vonal([v.x+275,258],j,6,FEM)+kor(j,7,PIROS) : ""));
+
+F("kapitány", -20, k => [
+  k.h(400,{jk:[224,106]}), k.v(1,400,{},{bk:[172,180],jk:[228,208]},{bk:[172,208],jk:[228,180]},{korm:1}), k.v(2,500,{},{bk:[180,170],jk:[222,214],ny:[190,147]},{bk:[178,214],jk:[220,170],ny:[210,147]},{korm:1}),
+  k.h(1100,{bk:[238,122],jk:[262,120],ny:[202,146],nez:[6,-2]},{tavcso:1}), k.h(700,{jk:[288,130],nez:[-5,0]}), k.h(500,{bk:[178,130],jk:[222,130]},{tolcser:1}),
+  k.v(2,400,{},{bk:[180,170],jk:[222,214],ny:[190,147]},{bk:[178,214],jk:[220,170],ny:[210,147]},{korm:1}), k.h(500,{jk:[224,106]})],
+  (s,u,t) => hullam(250,t) + ut("M40 262 H360 L330 319 H80 Z","#8b5a2b") + ut("M320 160 h40 l-10 14 h-24 z","#7bc67e"),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-28} ${f[1]-26} q28 -18 56 0 l-8 16 h-40 z`,"#fff") + vonal([f[0]-20,f[1]-11],[f[0]+24,f[1]-10],6,"#1f3a5f") + (s.korm ? forg([200+v.x,194],szog(b,j),[0,45,90,135].map(a=>`<g transform="rotate(${a})">${vonal([-38,0],[38,0],5,FA)}</g>`).join("")+kor([0,0],26,"none",FA,6)) : "") + (s.tavcso ? vonal([f[0]+12,f[1]-4],j,11,"#b8860b")+vonal(j,plusz(j,18,-1),15,"#b8860b") : "") + (s.tolcser ? szoveg(f[0]+70,f[1]-10,"Hahó!",24,KEK) : ""));
+
+F("futár", -200, k => { const B={cs:[186,232],ny:[212,166],bk:[250,205],jk:[254,205]}, l=[{bl:[178,306],jl:[216,286]},{bl:[206,306],jl:[196,284]},{bl:[218,288],jl:[180,302]},{bl:[198,280],jl:[206,308]}]; 
+  const m=[]; for (let i=1;i<=16;i++) m.push(K(140,{x:-200+i*11.5,...B,...l[i%4]},{bic:1,oldal:1})); const e=k.x(-16); return [
+  m, e(400), e.h(300,{bk:[150,190],jk:[180,190],ny:[196,146],nez:[-5,3]}), e.h(400,{bk:[186,190],jk:[232,190]},{pizza:1}), e.seta(-16,30,{bk:[186,190],jk:[232,190]},{pizza:1}),
+  e.x(30).h(300,{bk:[220,190],jk:[276,140],nez:[6,0]},{pizza:2}), e.x(30).v(2,150,{bk:[220,190],nez:[6,0]},{jk:[282,138]},{jk:[272,142]},{pizza:2}), e.x(30).h(500,{bk:[250,190],jk:[285,190],ny:[208,146],nez:[6,0]},{pizza:1,nyit:1}), e.x(30).h(600,{jk:[270,185]},{nyit:1,penz:1}), e.x(30).int({nyit:1})]; },
+  s => teglalap(335,150,58,169,"#c98b5a") + kor([328,170],4,PIROS) + (s.nyit ? teglalap(341,156,52,163,"#5d4037")+alak(368) : kor([345,240],4,SARGA)),
+  (v,s,u,t,b,j,f) => { const bic=x=>kor([x+160,292],26,"none")+kor([x+252,292],26,"none")+ut(`M${x+160} 292 L${x+186} 240 L${x+240} 240 L${x+252} 292 M${x+186} 240 L${x+204} 292 L${x+240} 240 L${x+248} 208 h10 M${x+160} 292 H${x+204} M${x+176} 236 h20`,"none",PIROS,4);
+    return ut(`M${f[0]-25} ${f[1]-8} q4 -30 26 -28 t24 28 z`,ZOLD) + (s.bic ? bic(v.x) : bic(-90)) + (s.bic || !(s.pizza||s.nyit) ? teglalap(v.ny[0]-46,v.ny[1]+2,38,40,ZOLD) : "") + (s.pizza ? teglalap(b[0]-2,b[1]-6,s.pizza===2?50:Math.max(40,j[0]-b[0]+4),11,"#e3bd8a") : "") + (s.penz ? teglalap(j[0]-4,j[1]-8,26,14,"#b8e0a5") : ""); }, { be:false });
+
+F("darukezelő", 0, k => [
+  k.h(200,{bk:[176,110],jk:[224,110]},{}), k(400,{bk:[160,215],jk:[240,215]},{d:0}),
+  k.h(700,{bk:[160,215],jk:[240,200],nez:[4,-3]},{d:1}), k.h(700,{bk:[148,205],jk:[240,215],nez:[5,-3]},{d:2}), k.h(700,{bk:[160,215],jk:[256,220],nez:[5,3]},{d:3}),
+  k.h(500,{bk:[160,215],jk:[270,150],nez:[6,0]},{d:3}), k.v(3,160,{bk:[160,215],nez:[5,4]},{jk:[238,212]},{jk:[244,222]},{d:3}), k.h(700,{bk:[172,215],jk:[230,200],nez:[4,-3]},{d:1}), k.h(800,{jk:[258,190]},{d:4,jo:1})],
+  (s,u,t) => { const c=[[330,260],[330,150],[300,150],[300,240],[300,280]][s.d||0]; return szek() + ut("M30 319 V40 H390 M30 80 L80 40 M30 319 H60","none",SARGA,8) + vonal([c[0],40],[c[0],c[1]-14],3) + teglalap(c[0]-20,c[1]-14,40,28,"#c8955c") + teglalap(275,294,50,25,"#c8955c"); },
+  (v,s,u,t,b,j,f) => vonal([160,262],b,5,"#555")+kor(b,7,PIROS)+(s.jo?"":vonal([240,262],j[1]>190?j:[240,215],5,"#555")+kor(j[1]>190?j:[240,215],7,PIROS)) + sapka(f,SARGA),
+  { alap:{...ULO, bk:[160,215], jk:[240,215]}, be:false });
+
+/* ----- Zene, színpad, cirkusz ----- */
+F("énekes", 0, k => [
+  k.h(300,{jk:[262,180]}), k(300,{jk:[214,142]},{mik:1}), k.v(2,200,{jk:[214,142]},{bk:[160,180]},{bk:[166,190]},{mik:1}),
+  k.h(800,{jk:[212,140],bk:[130,150],ny:[194,146]},{mik:1,h:1}), k.h(800,{jk:[214,140],bk:[172,175],ny:[204,147]},{mik:1,h:2}), k.v(3,260,{jk:[214,142]},{bk:[150,190],ny:[190,147]},{bk:[170,210],ny:[210,147]},{mik:1,h:2}),
+  k(600,{jk:[212,150],bk:[170,200],ny:[204,160],cs:[200,228]},{mik:1,h:3}), k.h(1200,{jk:[206,130],bk:[120,110],ny:[186,147],nez:[0,-5]},{mik:1,h:4}), k.hajol({mik:1}), k.int()],
+  (s,u,t) => ut("M200 0 L90 330 H310 Z","#fff6c9","none",0) + hang(s.h||0,t), (v,s,u,t,b,j) => s.mik ? mikrofon(j) : ut("M262 180 L262 319 M240 319 h44","none","#555",4)+mikrofon([262,180]));
+
+F("zongorista", -10, k => [
+  k.v(2,180,{nez:[0,4]},{bk:[204,190],jk:[222,196]},{bk:[216,196],jk:[208,190]}), k.h(300,{bk:[226,180],jk:[256,180],ny:[186,176]}),
+  k.v(5,180,{},{bk:[232,216],jk:[262,224],ny:[196,179]},{bk:[232,224],jk:[262,216],ny:[188,178]},{h:2}), k.v(3,350,{nez:[0,-3]},{bk:[226,220],jk:[274,222],ny:[206,182]},{bk:[244,222],jk:[252,218],ny:[180,178]},{h:3}),
+  k.v(8,90,{ny:[200,182],nez:[4,4]},{bk:[236,214],jk:[264,226]},{bk:[236,226],jk:[264,214]},{h:4}), k(300,{bk:[215,120],jk:[258,115],ny:[180,176]}), k.h(700,{bk:[236,224],jk:[264,224],ny:[204,186]},{h:4}), k.h(800,{bk:[170,240],jk:[215,240],ny:[180,176]})],
+  (s,u,t) => szek(175) + ut("M250 235 h135 v-70 q-60 -50 -110 40 h-25 z","#222") + [262,372].map(x=>vonal([x,240],[x,319],7)).join("") + teglalap(222,226,40,9,"#fff") + [228,236,244,252].map(x=>vonal([x,227],[x,232],3)).join("") + hang(s.h||0,t), null,
+  { alap:{...ULOJ, bk:[234,222], jk:[262,222]}, all:{oldal:1}, be:false });
+
+F("hegedűs", -10, k => { const H={bk:[132,140],ny:[196,146],nez:[-4,2]}; return [
+  k.h(400,{...H,jk:[212,150]},{hg:1}), k.v(2,350,{...H},{jk:[150,176]},{jk:[196,190]},{hg:1}), k.v(4,420,{...H},{jk:[158,170]},{jk:[230,205],ny:[204,146]},{hg:1,h:2}),
+  k.v(9,100,{...H,ny:[192,150]},{jk:[170,172]},{jk:[190,186]},{hg:1,h:4}), k(700,{...H,jk:[245,212],ny:[206,146]},{hg:1,h:3}), k.h(700,{bk:[150,205],jk:[262,110]},{hg:2}), k.hajol({hg:2})]; },
+  (s,u,t) => hang(s.h||0,t) + ut("M330 230 V319 M308 319 h44 M304 200 h52 v32 h-52 z","#fff",INK,3),
+  (v,s,u,t,b,j,f) => { if (!s.hg) return ""; const a=s.hg===1?[f[0]-6,f[1]+24]:plusz(b,20,44), d=[(b[0]-a[0]),(b[1]-a[1])], p=q=>[a[0]+d[0]*q,a[1]+d[1]*q];
+    const w=Math.max(-60,Math.min(60,(j[0]-p(.42)[0]))); return vonal(p(.5),b,5,"#4a2c20")+kor(p(.16),14,"#b5651d")+kor(p(.46),11,"#b5651d")+vonal(p(.1),p(.9),1.5,"#fff")+(s.hg===1?vonal(j,[j[0]-70*.72,j[1]-70*.72],3,FA):vonal(j,plusz(j,20,-60),3,FA)); }, { be:{hg:2} });
+
+F("dobos", 0, k => [
+  k.h(200,{bk:[180,110],jk:[220,110]}), k.v(3,170,{},{bk:[190,108],jk:[212,112]},{bk:[178,112],jk:[222,108]}), k.v(6,140,{},{bk:[160,190],jk:[232,222]},{bk:[164,222],jk:[236,190]},{h:2}),
+  k(150,{bk:[164,222],jk:[290,140]},{h:2}), k.v(5,120,{},{bk:[170,190],jk:[226,222],ny:[196,180]},{bk:[170,222],jk:[226,186],ny:[204,176]},{h:3}), k.v(2,150,{},{bk:[110,140],jk:[232,190]},{bk:[120,160],jk:[232,222]},{h:4}),
+  k.v(10,70,{ny:[200,182]},{bk:[168,205],jk:[230,224]},{bk:[168,224],jk:[230,205]},{h:4}), k(200,{bk:[120,100],jk:[280,100]}), k(140,{bk:[114,160],jk:[286,160]},{h:4}), k.h(900,{bk:[150,95],jk:[250,95]})],
+  (s,u,t) => szek() + vonal([95,170],[95,319],3)+vonal([305,170],[305,319],3)+[95,305].map(x=>`<ellipse cx="${x}" cy="168" rx="34" ry="6" fill="${SARGA}" stroke="${INK}" stroke-width="2"/>`).join("") + hang(s.h||0,t),
+  (v,s,u,t,b,j) => kor([200,285],36,PIROS)+kor([200,285],27,"#fff")+teglalap(138,236,46,26,PIROS)+teglalap(214,236,46,26,PIROS) + vonal(b,tovabb(v.bkonyok,b,30),4,FA)+vonal(j,tovabb(v.jkonyok,j,30),4,FA), { alap:{...ULO, bk:[165,215], jk:[235,215]}, be:false });
+
+F("trombitás", 0, k => { const T={bk:[232,134],jk:[250,136],nez:[2,0]}; return [
+  k.v(2,250,{bk:[200,190],nez:[0,4]},{jk:[230,186]},{jk:[250,190]},{tr:2}), k.h(300,{...T,ny:[196,142]},{tr:1}), k.v(5,150,{...T},{jk:[250,130]},{jk:[250,137]},{tr:1,h:2}), k.h(900,{bk:[230,116],jk:[246,112],ny:[188,146]},{tr:1,h:4}),
+  k.v(5,150,{...T,ny:[206,148]},{jk:[250,132]},{jk:[250,139]},{tr:1,h:3}), k(300,{bk:[210,190],jk:[232,190],ny:[200,150]},{tr:2}), k.h(500,{bk:[210,190],jk:[232,190],ny:[200,142]},{tr:2}), k.h(1200,{bk:[230,112],jk:[244,106],ny:[186,147]},{tr:1,h:4}), k.hajol({tr:2})]; },
+  (s,u,t) => hang(s.h||0,t),
+  (v,s,u,t,b,j,f) => { if (!s.tr) return ""; const a=s.tr===1?[f[0]+8,f[1]+10]:plusz(b,-10,0), sz=s.tr===1?szog(a,koz(b,j)):0; return forg(a,sz,ut("M0 0 H74 M20 0 v12 h34 v-12","none","#d4a017",5)+ut("M70 -3 q14 -2 20 -16 v38 q-6 -14 -20 -16 z",SARGA)+[32,39,46].map(x=>vonal([x,-9],[x,0],4,"#b8860b")).join("")); }, { be:{tr:2}, bep:{bk:[200,190],jk:[225,190]} });
+
+F("lemezlovas", 0, k => [
+  k.h(300,{bk:[176,118],jk:[224,118]}), k.v(4,140,{bk:[162,222],nez:[4,5]},{jk:[232,224]},{jk:[250,224]},{f:1,h:1}), k.h(400,{bk:[178,122],jk:[240,222],ny:[192,147],nez:[4,4]},{f:1,h:1}),
+  k.v(5,220,{jk:[240,222]},{bk:[150,90],ny:[200,142]},{bk:[154,120],ny:[200,154]},{f:1,h:4}), k.v(6,90,{jk:[200,220],nez:[-4,5]},{bk:[152,224]},{bk:[172,224]},{f:1,h:2}), k.v(4,220,{},{bk:[150,85],jk:[250,85],...{ny:[196,142]}},{bk:[156,115],jk:[244,115],ny:[204,154],cs:[200,226]},{f:1,h:4})],
+  (s,u,t) => hang(s.h||0,t) + (s.h===4 ? ut("M40 0 L10 330 H110 Z",["#ffd6e7","#d6f0ff"][Math.floor(t/220)%2],"none",0)+ut("M360 0 L290 330 H390 Z",["#d6ffd9","#fff3c4"][Math.floor(t/220)%2],"none",0) : ""),
+  (v,s,u,t,b,j,f) => teglalap(105,236,190,60,"#333")+[155,245].map(x=>`<ellipse cx="${x}" cy="236" rx="34" ry="8" fill="#111" stroke="#888"/><ellipse cx="${x}" cy="236" rx="9" ry="3" fill="${PIROS}"/>`).join("")+(s.f?ut(`M${f[0]-24} ${f[1]} q0 -32 24 -32 t24 32`,"none",PIROS,5)+teglalap(f[0]-31,f[1]-8,10,18,PIROS)+teglalap(f[0]+21,f[1]-8,10,18,PIROS):""), { be:false });
+
+F("balerina", -60, k => { const fel={bk:[176,82],jk:[224,82]}; return [
+  k.h(400,{bk:[172,190],jk:[228,190],bl:[180,318],jl:[220,318]}), k.v(1,450,{bk:[120,160],jk:[280,160]},{cs:[200,240],ny:[200,167],bl:[170,318],jl:[230,318]},{}), k.h(300,{...fel,ny:[200,138],cs:[200,211],bl:[196,318],jl:[204,318]}),
+  k.v(6,150,{ny:[200,138],cs:[200,211],bl:[198,318]},{...fel,jl:[225,262],nez:[7,0]},{...fel,jl:[180,262],nez:[-7,0]}), k.h(900,{ny:[222,150],cs:[200,214],jk:[300,120],bk:[140,180],jl:[212,318],bl:[104,238],nez:[5,0]}),
+  k(300,{cs:[200,236],ny:[200,165],bk:[160,210],jk:[240,210]}), K(350,{x:0,...emel(40,{bk:[125,130],jk:[275,130],bl:[115,268],jl:[285,268]})}), K(300,{x:50,cs:[200,232],ny:[200,162]}), k.x(50).h(300,{...fel,ny:[200,140]}), k.x(50).h(700,{cs:[200,240],ny:[206,170],bl:[160,318],jl:[232,318],bk:[130,190],jk:[270,190],nez:[0,5]})]; },
+  () => ut("M20 200 H380 M80 200 V319 M320 200 V319","none","#c8a27a",5) + teglalap(40,60,320,120,"#e9f5fb"), (v) => ut(`M${v.cs[0]-44} ${v.cs[1]+6} q44 -26 88 0 q-44 16 -88 0 z`,"#f8b9d4","#e889b0") + kor([v.fej[0],v.fej[1]-28],8,"#6b4423"));
+
+F("néptáncos", 0, k => [
+  k.h(300,{bk:[172,205],jk:[228,205]}), k.v(3,240,{bk:[168,205],jk:[232,205]},{x:-22,bl:[190,300]},{x:0,jl:[212,300]},{h:1}), k.v(3,240,{bk:[168,205],jk:[232,205]},{x:22,jl:[210,300]},{x:0,bl:[188,300]},{h:1}),
+  k.v(4,190,{},{jk:[228,250],jl:[222,262],bk:[150,90],ny:[204,150]},{bk:[150,90],jk:[262,150]},{h:3}), k.v(4,190,{},{bk:[172,250],bl:[178,262],jk:[250,90],ny:[196,150]},{jk:[250,90],bk:[138,150]},{h:3}),
+  k.v(3,130,{},{bk:[186,130],jk:[214,130]},{bk:[198,130],jk:[202,130]},{h:4}), k(250,{cs:[200,265],ny:[200,195],bk:[160,250],jk:[240,250],bl:[165,318],jl:[235,318]},{h:4}), k(250,emel(35,{bk:[150,90],jk:[250,90],bl:[165,300],jl:[235,300]}),{h:4}), k.h(700,{bk:[170,205],jk:[250,90]},{h:4})],
+  (s,u,t) => hang(s.h||0,t), (v,s,u,t,b,j,f) => kalap(f,"#222") + ut(`M${f[0]+16} ${f[1]-18} q4 -20 16 -24`,"none",ZOLD,4) + ut(`M${v.vall[0]-10} ${v.vall[1]} L${v.cs[0]-10} ${v.cs[1]-20} M${v.vall[0]+10} ${v.vall[1]} L${v.cs[0]+10} ${v.cs[1]-20}`,"none",PIROS,6) + vonal(tovabb(v.blab,v.bterd,-30),v.blab,10)+vonal(tovabb(v.jlab,v.jterd,-30),v.jlab,10));
+
+F("zsonglőr", 0, k => [
+  k.h(300,{bk:[172,195],jk:[228,195],nez:[0,5]},{n:0}), k.v(10,200,{nez:[0,-5]},{bk:[160,200],jk:[240,180]},{bk:[160,180],jk:[240,200]},{n:3}), k.v(5,180,{nez:[0,-5],bl:[195,318]},{bk:[155,195],jk:[245,175],jl:[245,290]},{bk:[155,175],jk:[245,195],jl:[240,285]},{n:3}),
+  k.v(6,170,{nez:[0,-6],ny:[200,142]},{bk:[155,195],jk:[245,175]},{bk:[155,175],jk:[245,195]},{n:5}), k.h(700,{bk:[130,130],jk:[270,130]},{n:0}), k.hajol({n:0})],
+  null, (v,s,u,t,b,j) => s.n ? Array.from({length:s.n},(_,i)=>{const q=(t/(s.n===5?1300:1000)+i/s.n)%1, vissza=q>.5, w=(q%.5)*2, A=vissza?j:b, B=vissza?b:j; return kor([A[0]+(B[0]-A[0])*w, A[1]+(B[1]-A[1])*w-Math.sin(w*Math.PI)*(s.n===5?150:115)-8],9,[PIROS,KEK,SARGA,ZOLD,"#9b59b6"][i]);}).join("") : kor(plusz(b,-4,-8),9,PIROS)+kor(plusz(b,8,-10),9,KEK)+kor(plusz(j,2,-8),9,SARGA));
+
+F("bohóc", -20, k => [
+  k.int(), k(300,{jk:[206,126]}), k.v(3,150,{},{jk:[206,124]},{jk:[214,126]},{tut:1}), k.seta(-20,30), k.x(30)(200,{ny:[230,150],cs:[205,214],bk:[140,140],jk:[270,130],bl:[150,290]},{hej:1}), k.x(30)(250,{cs:[190,296],ny:[165,235],bk:[120,300],jk:[225,250],bl:[250,280],jl:[262,300]},{hej:1}), k.x(30).h(800,{cs:[190,296],ny:[175,228],bk:[130,300],jk:[180,190],bl:[250,300],jl:[262,312]},{hej:1}),
+  k.x(30).h(400,{jk:[232,180]},{vir:1}), k.x(30).h(500,{jk:[262,170],nez:[5,0]},{vir:1}), k.x(30).h(700,{jk:[262,170],ny:[194,146]},{vir:2}), k.x(30).orul(), k.x(30).hajol()],
+  s => ut("M0 0 H400 V30 q-25 26 -50 0 t-50 0 t-50 0 t-50 0 t-50 0 t-50 0 t-50 0 t-50 0 z","#ffe08a",PIROS,4) + ut("M236 316 q14 -14 18 0 q8 -10 14 2 z",SARGA),
+  (v,s,u,t,b,j,f) => kor(plusz(f,0,3),7,PIROS) + kor(plusz(f,-26,-8),11,"#ff8c42","none")+kor(plusz(f,26,-8),11,"#ff8c42","none") + ut(`M${f[0]-14} ${f[1]-22} L${f[0]} ${f[1]-56} L${f[0]+14} ${f[1]-22} z`,KEK)+kor(plusz(f,0,-56),5,SARGA) + ut(`M${v.vall} l-16 -8 v16 z M${v.vall} l16 -8 v16 z`,ZOLD) + vonal(plusz(v.blab,-22,0),v.blab,11,PIROS)+vonal(v.jlab,plusz(v.jlab,22,0),11,PIROS) + (s.tut ? szoveg(f[0]+62,f[1]+4,"Tüt!",22,PIROS) : "") + (s.vir ? vonal(j,plusz(j,0,-24),4,ZOLD)+kor(plusz(j,0,-30),9,"#ff6fa5")+kor(plusz(j,0,-30),4,SARGA) : "") + (s.vir===2 ? ut(`M${j[0]+8} ${j[1]-30} q26 -16 46 14 M${j[0]+8} ${j[1]-28} q18 -4 34 24`,"none",KEK,3) : ""));
+
+F("kötéltáncos", -150, k => { const m=[], R={cs:[200,162],ny:[200,89],bk:[150,130],jk:[250,130]}; for (let i=1;i<=18;i++) { const d=[0,14,-12,8,-20,16,-6][i%7]; const nagy=i>8&&i<13; m.push(K(nagy?260:420,{x:-150+(i<9?i*16:i<13?128:128+(i-12)*22),...R,ny:[200+(nagy?(i%2?22:-24):d*.6),90],bk:[150,130+(nagy?(i%2?-30:34):d)],jk:[250,130-(nagy?(i%2?-30:34):d)],bl:[i%2?186:200,i%2?250:262],jl:[i%2?200:222,i%2?262:250]},{rud:1})); } return m; },
+  () => vonal([10,264],[390,264],4,"#8b5a2b") + ut("M20 319 V240 M380 319 V240","none","#555",8) + ut("M90 312 H310 M100 312 V326 M300 312 V326","none",KEK,4), (v,s,u,t,b,j) => { const d=[(j[0]-b[0])*.55,(j[1]-b[1])*.55]; return vonal([b[0]-d[0],b[1]-d[1]],[j[0]+d[0],j[1]+d[1]],5,PIROS); }, { be:false });
+
+F("idomár", -70, k => [
+  k.int({ko:0}), k.h(200,{jk:[250,110]},{ost:1}), k.v(2,200,{nez:[6,0]},{jk:[230,110]},{jk:[284,160]},{ost:1}), k.h(500,{jk:[284,130],nez:[6,0]},{ul:1}),
+  k.h(800,{bk:[230,195],jk:[286,170],ny:[208,147],nez:[6,0]},{kar:1,ul:1}), k(600,{bk:[230,195],jk:[286,170],ny:[208,147],nez:[6,0]},{kar:1,ugr:1}), k.h(300,{jk:[262,190],nez:[-5,0]},{at:1}),
+  k.h(300,{jk:[214,190]},{at:1}), k.h(600,{bk:[120,215],nez:[-6,3]},{at:1,hus:1}), k.hajol({at:1})],
+  (s,u,t) => { const o=(x,y)=>ut(`M${x-34} ${y} v-34 h50 v34 M${x-24} ${y-8} v8 M${x+6} ${y-8} v8`,"#e0a84a",INK,4)+kor([x-40,y-46],24,"#a0522d")+kor([x-40,y-46],14,"#e0a84a")+kor([x-45,y-49],2,INK)+kor([x-35,y-49],2,INK)+ut(`M${x+16} ${y-30} q20 -4 16 -26`,"none","#e0a84a",5);
+    return s.at ? o(75,319) : s.ugr ? o(340-230*u, 270-Math.sin(u*Math.PI)*70+30*u) : o(350,s.ul?285:319) + (s.ul ? teglalap(305,287,70,32,PIROS) : ""); },
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-16} ${f[1]-22} h32 v-28 h-32 z`,"#222")+vonal([f[0]-26,f[1]-22],[f[0]+26,f[1]-22],5) + (s.ost ? vonal(j,plusz(j,14,-14),6,FA)+ut(`M${j[0]+14} ${j[1]-14} q30 -30 40 10 t30 10`,"none","#333",3) : "") + (s.kar ? `<ellipse cx="${j[0]+4}" cy="${j[1]+10}" rx="22" ry="42" fill="none" stroke="#e67e22" stroke-width="7"/>` : "") + (s.hus ? vonal(b,plusz(b,-16,6),9,PIROS) : ""));
+
+F("modell", -150, k => { const m=(x0,x1,n)=>{const r=[];for(let i=1;i<=n;i++){const e=i%2;r.push(K(300,{x:x0+(x1-x0)*i/n,cs:[200+(e?9:-9),215],ny:[200-(e?3:-3),142],bk:e?[172,200]:[158,222],jk:e?[242,222]:[228,200],bl:e?[204,318]:[186,304],jl:e?[214,304]:[196,318],nez:[0,-2]},{tas:1}));}return r;}; const y=k.x(0); return [
+  m(-200,0,10), y.h(700,{bk:[172,208],cs:[210,216],ny:[196,143],jk:[240,215]},{tas:1}), y.h(700,{jk:[222,104],bk:[172,208],cs:[190,216],ny:[204,143]},{vaku:1}), y.h(700,{bk:[178,104],jk:[228,208],cs:[210,216],nez:[-5,0]},{vaku:1}), y.v(1,250,{bk:[172,208],jk:[228,208]},{nez:[7,0]},{nez:[-7,0]}), y.h(500,{jk:[208,136]}), y(300,{jk:[275,150]}), m(0,190,9)]; },
+  (s,u,t) => teglalap(0,312,400,28,"#f3d1e0") + (s.vaku && Math.floor(t/180)%2 ? [[50,120],[350,90],[330,200]].map(p=>szoveg(...p,"✦",50,SARGA)).join("") : ""), (v,s,u,t,b,j,f) => ut(`M${v.vall[0]-12} ${v.vall[1]} h24 l-6 34 l22 50 h-56 l22 -50 z`,"#e84393") + ut(`M${f[0]-24} ${f[1]+18} q-10 -44 24 -44 t24 44 q-6 -30 -24 -30 t-24 30 z`,"#6b4423") + (s.tas ? ut(`M${j} v10 m-14 22 v-22 h28 v22 z`,SARGA) : ""), { be:false });
+
+F("rendező", 0, k => [
+  k.h(500,{bk:[188,185],jk:[214,185],nez:[0,5]},{sk:1}), k.h(700,{bk:[182,122],jk:[218,122],nez:[4,0]},{keret:1}), k.h(500,{bk:[170,195],jk:[232,190]},{cs:1}), k(200,{bk:[170,195],jk:[232,190]},{cs:2}),
+  k.h(900,{jk:[222,136],bk:[170,215],nez:[4,0]},{to:1}), k.v(2,300,{jk:[222,136]},{bk:[140,150]},{bk:[120,180]},{to:1}), k.v(4,150,{nez:[4,0]},{bk:[172,134],jk:[228,134],ny:[200,180]},{bk:[178,128],jk:[222,128],ny:[200,174]}),
+  k.h(900,{bk:[140,160],jk:[260,160],ny:[208,178],nez:[6,0]}), k.v(5,130,{},{bk:[184,205],jk:[216,205]},{bk:[198,205],jk:[202,205]})],
+  () => szek() + alak(340) + alak(385,{rossz:1}), (v,s,u,t,b,j,f) => sapka(f,"#333") + (s.sk ? konyv(koz(b,j),"#fff") : "") + (s.keret ? ut(`M${b[0]} ${b[1]-14} v28 h${j[0]-b[0]} v-28`,"none",INK,3) : "") + (s.cs ? teglalap(b[0],b[1]-10,62,40,"#333")+szoveg(b[0]+31,b[1]+17,"1/3",18,"#fff")+forg([b[0],b[1]-12],s.cs===1?-28:0,teglalap(0,-9,62,9,"#fff")+[8,24,40].map(x=>vonal([x,-8],[x+8,-1],5)).join("")) : "") + (s.to ? ut(`M${j[0]-6} ${j[1]-6} l44 -18 v44 l-44 -14 z`,PIROS)+szoveg(j[0]+80,j[1]-22,"Felvétel!",20,PIROS) : ""), { alap:{...ULO,bk:[160,240],jk:[240,240]}, be:false });
+
+/* ----- Sport ----- */
+F("focista", -170, k => { const m=[]; for (let i=1;i<=10;i++) m.push(K(170,{x:-170+i*12,ny:[206,146],bk:i%2?[165,190]:[190,200],jk:i%2?[212,200]:[236,188],bl:i%2?[182,300]:[176,318],jl:i%2?[226,318]:[236,300],nez:[4,5]},{b:1})); const y=k.x(-50); return [m,
+  y.v(5,230,{bl:[186,318],nez:[2,5],bk:[150,180],jk:[250,185]},{jl:[230,268]},{jl:[222,300]},{b:2}), y.v(3,230,{nez:[0,-5],bk:[150,180],jk:[250,185]},{ny:[200,152]},{ny:[200,142]},{b:3}), y(300,{jl:[170,290],ny:[190,146],bk:[150,170],jk:[250,190]},{b:4}), y(170,{jl:[288,248],ny:[182,150],bk:[150,170],jk:[240,170]},{b:4}), y(500,{jl:[280,255],ny:[182,150],nez:[6,0]},{b:5}), y.orul({b:6}), y.seta(-50,60,{bk:[120,120],jk:[280,120]},{b:6}), y.x(60).h(500,{...TERD,ny:[200,195],bk:[150,120],jk:[250,120]},{b:6})]; },
+  s => ut("M330 319 V170 H395","none","#bbb",7) + [190,215,240,265,290].map(y=>vonal([334,y],[395,y],1,"#ccc")).join("") + (s.b===6 ? szoveg(300,110,"GÓL!",36,ZOLD) : ""),
+  (v,s,u,t) => s.b===1 ? foci(v.x+252,304) : s.b===2 ? foci(v.jlab[0]+8,v.jlab[1]-16-Math.abs(Math.sin(t/146))*36) : s.b===3 ? foci(v.fej[0],v.fej[1]-42-Math.abs(Math.sin(t/146))*34) : s.b===4 ? foci(v.x+262,304) : s.b===5 ? foci(212+150*u,290-70*u) : s.b===6 ? foci(372,304) : "", { be:false });
+
+F("kosárlabdázó", -150, k => { const m=[]; for (let i=1;i<=8;i++) m.push(K(230,{x:-150+i*15,cs:[200,226],ny:[208,156],jk:i%2?[240,200]:[240,232],bl:i%2?[182,302]:[172,318],jl:i%2?[228,318]:[236,302],nez:[5,0]},{b:1})); const y=k.x(-30); return [m,
+  y.v(3,220,{cs:[200,236],ny:[206,166],bk:[160,200],nez:[5,0]},{jk:[238,212]},{jk:[238,240]},{b:1}), y(350,{bk:[206,180],jk:[230,180],cs:[200,238],ny:[200,166],nez:[5,-5]},{b:2}), y(280,emel(28,{bk:[212,84],jk:[236,82],nez:[5,-5],bl:[182,310],jl:[212,310]}),{b:2}), y(700,{jk:[256,92],bk:[210,100],nez:[6,-5]},{b:3}), y.h(400,{jk:[256,92],nez:[6,-4]},{b:4}), y.orul({b:4})]; },
+  s => teglalap(364,60,8,70,"#fff") + vonal([385,95],[385,319],8,"#777") + vonal([372,95],[385,95],6,"#777") + ut("M322 112 h42 M326 112 l6 30 h20 l8 -30","none","#e67e22",3),
+  (v,s,u,t,b,j) => { const l=(x,y)=>kor([x,y],15,"#e67e22")+ut(`M${x-15} ${y} h30 M${x} ${y-15} v30`,"none",INK,1.5); return s.b===1 ? l(j[0]+6, Math.max(j[1]+16, 304-Math.abs(Math.cos(t/140))*60)) : s.b===2 ? l(koz(b,j)[0],koz(b,j)[1]-14) : s.b===3 ? l(210+133*u, 60+50*u-Math.sin(u*Math.PI)*45) : s.b===4 ? l(343,304) : ""; }, { be:false });
+
+F("teniszező", -40, k => { const A={bk:[160,190],nez:[5,0]}; const ut_=(b)=>[k(350,{...A,jk:[150,170],ny:[192,147],cs:[196,222]},{b:b}), k(170,{...A,jk:[284,160],ny:[212,149]},{b:b}), k(350,{jk:[170,130],bk:[175,190],ny:[206,147],nez:[6,0]},{b:b+1})]; return [
+  k.v(3,220,{jk:[236,190],nez:[-2,5]},{bk:[160,215]},{bk:[160,235]},{b:9}), k(500,{bk:[176,75],jk:[250,190],nez:[0,-6]},{b:8}), k(300,{bk:[170,120],jk:[180,100],ny:[192,146],nez:[0,-6]},{b:7}), k(150,{...emel(14,{jk:[250,72],bk:[175,190]})},{b:7}), k(300,{jk:[180,230],bk:[180,190],ny:[214,152],nez:[6,0]},{b:2}),
+  k.v(2,150,{jk:[240,185],bk:[210,195],cs:[200,228],ny:[200,157],nez:[6,0]},{x:-46},{x:-34}), ut_(1), k.v(2,150,{jk:[240,185],bk:[210,195],cs:[200,228],ny:[200,157],nez:[6,0]},{x:-46},{x:-34}), ut_(1), k.h(500,{jk:[250,95],bk:[165,160]})]; },
+  () => vonal([310,240],[310,319],5) + ut("M310 245 H400 M310 262 H400 M310 280 H400 M310 300 H400 M330 245 V319 M350 245 V319 M370 245 V319","none","#aaa",2),
+  (v,s,u,t,b,j) => { const c=tovabb(v.jkonyok,j,34), l=p=>kor(p,7,"#d4e157"); return vonal(j,c,5,FA)+forg(c,szog(j,c),`<ellipse cx="14" cy="0" rx="22" ry="16" fill="#fff8" stroke="${PIROS}" stroke-width="4"/>`) + (s.b===9 ? l([b[0],Math.min(312,b[1]+14+Math.abs(Math.sin(t/140))*60)]) : s.b===8 ? l(plusz(b,0,-10-u*20)) : s.b===7 ? l([v.x+215,50]) : s.b===1 ? l([400-160*u,170+Math.sin(u*3)*-20]) : s.b===2 ? l([v.x+290+170*u,160-Math.sin(u*2)*40]) : ""); });
+
+F("úszó", -130, k => { const U=(x,n)=>{const r=[],a=[[330,212],[318,250],[240,262],[225,190]];for(let i=0;i<n;i++)r.push(K(190,{x:x+i*11,cs:[180,238],ny:[250,226],jk:a[i%4],bk:a[(i+2)%4],bl:[74,240+(i%2?10:-6)],jl:[74,240+(i%2?-6:10)],nez:[5,i%4<2?4:-1]},{viz:1}));return r;}; return [
+  k.kor(2,150,"jk",[230,150],26,46,{}), k.h(300,{bk:[182,124],jk:[218,124]},{sz:1}), k.h(600,{cs:[186,232],ny:[222,180],bk:[214,262],jk:[238,262],nez:[5,4]},{sz:1}), K(300,{x:-70,cs:[190,160],ny:[255,190],bk:[318,225],jk:[326,220],bl:[95,120],jl:[90,130]},{sz:1}), K(300,{x:-20,cs:[190,250],ny:[255,262],bk:[330,280],jk:[336,276],bl:[90,235],jl:[88,245]},{sz:1,csobb:1}), U(-60,14).map(q=>({...q,s:{sz:1}})), k.x(90).h(700,{cs:[200,262],ny:[200,190],bk:[150,130],jk:[250,120]},{sz:1})]; },
+  null, (v,s,u,t,b,j,f) => (s.sz ? ut(`M${f[0]-23} ${f[1]-8} q4 -20 23 -20 t23 20 z`,KEK)+kor(plusz(v.fej,-8+v.nez[0],-4+v.nez[1]),7,"none",KEK,3)+kor(plusz(v.fej,8+v.nez[0],-4+v.nez[1]),7,"none",KEK,3) : "") + (v.x>-72 ? `<g>${hullam(262,t)}</g>` : teglalap(0,319,130,21,"#ddd")+ut("M130 262 V340","none","#aaa",2)) + (s.csobb ? szikra(v.fej[0]+30,250,t,KEK) : ""));
+
+F("súlyemelő", 0, k => { const L={cs:[200,264],ny:[200,196],bl:[160,318],jl:[240,318]}; return [
+  k.v(3,150,{nez:[0,4]},{bk:[190,190],jk:[206,196]},{bk:[204,196],jk:[192,190]},{por:1}), k.h(300,{bk:[150,110],jk:[250,110]}), k.h(700,{...L,bk:[150,280],jk:[250,280]},{}), k.v(3,120,{...L,nez:[0,-3]},{bk:[150,280],jk:[250,280],ny:[198,196]},{bk:[150,280],jk:[250,280],ny:[202,194]},{r:1}),
+  k(500,{cs:[200,232],ny:[200,160],bk:[155,225],jk:[245,225],bl:[165,318],jl:[235,318]},{r:1}), k.h(800,{cs:[200,250],ny:[200,178],bk:[165,186],jk:[235,186],bl:[155,318],jl:[245,318]},{r:1}), k(450,{cs:[200,222],ny:[200,149],bk:[158,82],jk:[242,82],bl:[155,318],jl:[245,318]},{r:1}), k.v(4,120,{cs:[200,222],bl:[155,318],jl:[245,318]},{ny:[197,149],bk:[156,82],jk:[240,82]},{ny:[203,149],bk:[160,82],jk:[244,82]},{r:1}), k(300,{...L,bk:[150,280],jk:[250,280]},{r:1}), k.orul()]; },
+  null, (v,s,u,t,b,j) => { const c=s.r?koz(b,j):[200,286]; return vonal([c[0]-105,c[1]],[c[0]+105,c[1]],5,"#777")+[-92,-78,78,92].map((d,i)=>teglalap(c[0]+d-6,c[1]-(i%3?33:24),12,i%3?66:48,i%3?PIROS:KEK)).join("")+(s.por?[0,1,2].map(i=>kor(plusz(koz(b,j),i*10-10,-12-i*4),5,"#ddd","none")).join(""):""); });
+
+F("ökölvívó", -40, k => { const G={bk:[196,142],jk:[222,142],nez:[5,0]}; const u1=[k(90,{...G,jk:[292,150],ny:[208,147]}), k(120,G)], u2=[k(90,{...G,bk:[288,152],ny:[212,148]}), k(120,G)]; return [
+  k.v(4,170,G,{x:-46,ny:[200,142]},{x:-34,ny:[200,150]}), u1,u1,u2, k.v(1,220,G,{cs:[200,240],ny:[190,172],bk:[184,168],jk:[214,168]},{}), u2,u1,u2,
+  k(250,{...G,jk:[214,215],cs:[196,232],ny:[196,160]}), k(130,{...G,jk:[272,112],ny:[208,142]},{bum:1}), k.h(400,{...G,jk:[272,112]},{bum:1}), k.v(3,170,{},{bk:[150,85],jk:[250,85],ny:[200,142]},{bk:[152,98],jk:[248,98]},{bum:1})]; },
+  (s,u,t) => vonal([285,50],[285,110],4,"#777")+forg([285,110],Math.sin(t/260)*(s.bum?16:5),`<rect x="-20" y="0" width="40" height="110" rx="16" fill="#8b5a2b" stroke="${INK}" stroke-width="3"/>`), (v,s,u,t,b,j) => [b,j].map(p=>kor(p,14,PIROS)).join("")+(s.bum?szoveg(330,110,"BUMM",24,PIROS):""));
+
+F("vívó", -60, k => { const G={cs:[196,228],ny:[196,156],bk:[140,140],jk:[262,180],bl:[158,318],jl:[242,318],nez:[5,0]}; const t=[k(170,{...G,cs:[226,244],ny:[232,172],bk:[150,195],jk:[322,176],bl:[148,318],jl:[296,318]},{e:1}), k(300,G,{e:1})]; return [
+  k.h(500,{jk:[218,150]},{e:2}), k.h(300,{jk:[260,215]},{e:1}), k.h(300,{bk:[184,120],jk:[230,215]},{e:1,m:1}), k(400,G,{e:1,m:1}), k.v(3,170,G,{x:-48},{x:-60},{e:1,m:1}), t.map(q=>({...q,s:{e:1,m:1}})), k.v(3,130,G,{jk:[258,160]},{jk:[262,200]},{e:1,m:1}), t.map(q=>({...q,s:{e:1,m:1}})), k.v(2,200,G,{x:-74},{x:-60},{e:1,m:1}), t.map(q=>({...q,s:{e:1,m:1}})), k.h(500,{jk:[250,95]},{e:2,m:1}), k.h(400,{jk:[218,150]},{e:2})]; },
+  () => alak(350,{y:0}) + vonal([330,235],[295,200],3,FEM), (v,s,u,t,b,j,f) => (s.e ? (d=>kor(plusz(j,d[0]*6,d[1]*6),8,"#ddd")+vonal(j,plusz(j,d[0]*88,d[1]*88),3,FEM))(s.e===2?[0.1,-1]:[1,-0.08]) : "") + (s.m ? kor(f,25,"#ddd")+ut(`M${f[0]-14} ${f[1]-16} v32 M${f[0]} ${f[1]-22} v44 M${f[0]+14} ${f[1]-16} v32 M${f[0]-22} ${f[1]} h44`,"none","#888",2) : ""), { be:{e:0} });
+
+F("íjász", -60, k => { const lo=[k(400,{bk:[222,215],jk:[186,120],nez:[4,0]},{ij:1}), k(400,{jk:[288,158],bk:[262,160],nez:[6,0]},{ij:1,ny:1}), k.h(800,{jk:[288,158],bk:[206,146],ny:[196,146],nez:[6,0]},{ij:1,ny:1}), k(60,{jk:[288,158],bk:[190,146],ny:[196,146],nez:[6,0]},{ij:1,l:1}), k.h(400,{jk:[288,158],bk:[186,150],ny:[196,146],nez:[6,0]},{ij:1})]; return [lo,lo,k.h(500,{jk:[222,106],nez:[6,0]},{ij:0}),k.orul()]; },
+  () => ut("M360 210 L345 319 M360 210 L378 319","none",FA,5) + [[30,"#fff"],[20,KEK],[11,PIROS],[4,SARGA]].map(([r,c])=>`<ellipse cx="358" cy="158" rx="${r*.45}" ry="${r}" fill="${c}" stroke="${INK}"/>`).join(""),
+  (v,s,u,t,b,j) => { if (!s.ij) return ""; const h=s.ny&&b[0]>v.x+195?b:[j[0]-14,j[1]]; return ut(`M${j[0]-14} ${j[1]-52} Q${j[0]+14} ${j[1]} ${j[0]-14} ${j[1]+52}`,"none",FA,5)+ut(`M${j[0]-14} ${j[1]-52} L${h} L${j[0]-14} ${j[1]+52}`,"none","#777",1.5)+(s.ny?vonal(h,plusz(h,72,(j[1]-h[1])*.8),3,"#6b4423"):"")+(s.l?vonal([290+40*u,158],[350,158],3,"#6b4423"):""); });
+
+F("jégkorongozó", -200, k => { const B={cs:[204,232],ny:[224,164],bk:[226,205],jk:[252,232],nez:[5,4]}, m=[]; for (let i=1;i<=9;i++) m.push(K(330,{x:-200+i*17,...B,bl:i%2?[128,300]:[190,318],jl:i%2?[226,318]:[262,304],jk:i%2?[262,232]:[240,234]},{k:1})); const y=k.x(-47); return [m,
+  y.v(4,150,B,{jk:[262,232],bk:[232,205]},{jk:[238,234],bk:[214,206]},{k:1}), y(400,{...B,ny:[196,152],jk:[176,150],bk:[190,120]},{k:2}), y(150,{...B,ny:[222,160],jk:[262,234],bk:[238,200]},{k:2}), y(500,{...B,ny:[226,164],jk:[288,190],bk:[250,190],nez:[6,0]},{k:3}), y.orul({k:4}), y.seta(-47,60,{bk:[140,110],jk:[260,110]},{k:4})]; },
+  s => ut("M0 319 H400 V340 H0 Z","#dff3ff","none") + ut("M335 319 V240 H395","none",PIROS,6)+[255,275,295].map(y=>vonal([340,y],[395,y],1,"#aaa")).join("") + (s.k===4?szoveg(300,120,"GÓL!",36,PIROS):""),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-26} ${f[1]-6} q2 -28 26 -28 t26 28 z`,KEK) + (q=>vonal(b,q,5,FA)+vonal(q,plusz(q,20,2),7,"#333"))((()=>{const a=tovabb(b,j,s.k===4?40:70);return a[1]>312?[b[0]+(a[0]-b[0])*(312-b[1])/(a[1]-b[1]),312]:a;})()) + vonal(plusz(v.blab,-8,3),plusz(v.blab,12,3),4,"#777")+vonal(plusz(v.jlab,-8,3),plusz(v.jlab,12,3),4,"#777") + (p=>`<ellipse cx="${p}" cy="315" rx="8" ry="3" fill="#111"/>`)(s.k===1?j[0]+48:s.k===2?v.x+300:s.k===3?253+110*u:365), { be:false });
+
+F("golfozó", -60, k => { const G={ny:[212,154],cs:[192,222],nez:[4,5]}; return [
+  k.h(300,{...TERD,jk:[272,300]},{}), k.h(400,{...G,bk:[232,222],jk:[240,228]},{u:1,b:1}), k.v(2,250,{...G},{bk:[222,220],jk:[230,226]},{bk:[236,222],jk:[244,228]},{u:1,b:1}), k.h(300,{jk:[224,106],bk:[180,215],nez:[6,0]},{b:1}), k(700,{...G,bk:[160,100],jk:[170,94],ny:[196,150]},{u:1,b:1}), k(160,{...G,bk:[234,222],jk:[242,228]},{u:1,b:1}), k(250,{bk:[258,100],jk:[250,94],ny:[196,146],nez:[6,-3]},{u:1,b:2}), k(700,{jk:[224,106],bk:[180,215],nez:[6,-2]},{b:2}), k.h(900,{jk:[224,106],bk:[180,215],nez:[6,2]},{b:3}), k.v(2,180,{},{jk:[240,130]},{jk:[236,180]},{b:3})]; },
+  s => ut("M260 319 q70 -22 140 -8 V340 H260 z","#7bc67e") + vonal([365,312],[365,200],4)+ut("M365 200 l-34 14 l34 14 z",PIROS)+(s.b===3?kor([340,308],5,"#fff"):""),
+  (v,s,u,t,b,j) => (s.u ? (c=>vonal(b,c,4,FEM)+forg(c,szog(j,c),teglalap(-3,-14,8,16,"#444")))(tovabb(v.jkonyok,j,82)) : "") + (s.b===1 ? kor([v.x+282,312],5,"#fff") : s.b===2 ? kor([222+130*u,312-Math.sin(u*Math.PI)*160],5,"#fff") : ""));
+
+F("síoktató", -60, k => { const S={cs:[196,244],ny:[214,178],bk:[176,226],jk:[250,222],bl:[186,318],jl:[214,318]}; return [
+  k.h(200,{...TERD,bk:[190,300],jk:[236,300]}), k.h(300,{jk:[272,140],nez:[-5,0]},{}), k.v(2,350,{},{...S},{cs:[198,224],ny:[204,152],bk:[165,215],jk:[240,215],bl:[186,318],jl:[214,318]},{b:1}), k.v(3,420,{},{...S,ny:[186,178],x:-90},{...S,ny:[232,178],x:-20},{b:1,le:1}), k(400,{...S,cs:[196,258],ny:[216,194]},{b:1,le:1}), k(300,{x:-20,...emel(45,{...S,bk:[130,190],jk:[270,190]})},{b:1,le:1}), K(300,{x:20,...S},{b:1,le:1}), K(500,{x:30,cs:[206,232],ny:[192,162],bk:[160,212],jk:[240,212],bl:[186,318],jl:[214,318]},{b:1}), k.x(30).jo({b:1})]; },
+  (s,u,t) => ut("M200 250 L300 110 L400 250 Z","#e8f1f8","#9ab",3)+ut("M300 110 l-28 40 l16 -6 l12 12 l14 -12 l14 6 z","#fff","#9ab",2) + teglalap(0,319,400,21,"#f4faff","none") + (s.le?[0,1,2,3].map(i=>vonal([400-(t/3+i*110)%440,328],[430-(t/3+i*110)%440,328],3,"#bcd")).join(""):""),
+  (v,s,u,t,b,j,f) => [v.blab,v.jlab].map(p=>ut(`M${p[0]-40} ${p[1]+3} H${p[0]+46} q8 0 12 -8`,"none",PIROS,5)).join("") + (s.b?[b,j].map(p=>vonal(plusz(p,4,-6),plusz(p,-16,88),3,"#555")).join(""):"") + teglalap(f[0]-20,f[1]-11,40,12,"#5dade2") + sapka(f,PIROS,0)+kor(plusz(f,0,-36),6,"#fff"));
+
+F("hegymászó", 0, k => { const m=[]; for (let i=0;i<9;i++) { const d=i*9, e=i%2; m.push(K(420,emel(d,{cs:[212,226],ny:[210,154],bk:e?[222,86]:[244,140],jk:e?[262,132]:[258,80],bl:e?[250,300]:[240,262],jl:e?[256,262]:[262,306],nez:[4,-5]}),{f:1})); if (i===4) { m.push(K(200,emel(d,{cs:[200,232],ny:[190,162],bk:[150,130],jk:[258,80],bl:[190,330],jl:[212,330],nez:[0,5]}),{f:1})); m.push(K(500,emel(d,{cs:[190,232],ny:[196,162],bk:[150,130],jk:[258,80],bl:[170,325],jl:[200,330],nez:[0,5]}),{f:1})); } } return [
+  k.kor(2,150,"bk",[170,205],8,14,{jk:[222,200],nez:[0,4]}), k.h(500,{jk:[224,106],nez:[4,-6]}), m, k.h(1400,emel(72,{bk:[150,190],jk:[264,150]}),{f:1,z:1})]; },
+  (s,u,t) => ut("M252 340 L262 260 L254 200 L266 130 L262 60 L300 40 L400 20 V340 Z","#b8a58c") + (s.z ? teglalap(120,247,170,10,"#b8a58c") : ""), (v,s,u,t,b,j,f) => sapka(f,SARGA,0) + (s.f && !s.z ? ut(`M${v.cs} Q${v.cs[0]-20} 280 ${v.cs[0]-50} 330`,"none","#e67e22",3) : "") + (s.z ? vonal(plusz(j,0,30),plusz(j,0,-40),4)+ut(`M${j[0]} ${j[1]-40} l36 9 l-36 12 z`,PIROS) : ""), { be:false });
+
+F("búvár", -100, k => { const U=[],n=13; for (let i=0;i<n;i++) U.push(K(330,{x:-90+i*12,cs:[180,190+(i%4)*3],ny:[248,206+(i%4)*3],bk:i%2?[300,190]:[250,250],jk:i%2?[310,214]:[262,262],bl:[82,i%2?165:195],jl:[82,i%2?195:165],nez:[5,3]},{m:1,v:1})); return [
+  k.h(200,{cs:[200,250],ny:[205,185],jk:[236,300],bk:[176,300]}), k.h(300,{bk:[180,112],jk:[220,112]},{m:1}), k.h(400,{jk:[208,134]},{m:1}), k(250,{jk:[208,120],bk:[170,200],ny:[180,152],cs:[200,222]},{m:1}), U, k.x(60)(500,{cs:[180,190],ny:[230,240],jk:[270,300],bk:[262,290],bl:[90,150],jl:[86,170],nez:[4,5]},{m:1,v:1}), k.x(60).h(900,{cs:[195,220],ny:[205,150],jk:[258,150],bk:[160,190],bl:[150,300],jl:[190,318]},{m:1,v:1,gy:1})]; },
+  (s,u,t) => s.v ? teglalap(0,0,400,340,"#bfe6f7","none") + hal(330,90) + ut("M30 319 q10 -40 0 -70 M50 319 q-10 -30 4 -56","none",ZOLD,6) + (s.gy?"":ut("M322 312 q14 -18 28 0 z","#f8c8dc")) : hullam(328,t),
+  (v,s,u,t,b,j,f) => (s.m ? `<rect x="${f[0]-18}" y="${f[1]-13}" width="38" height="17" rx="7" fill="#5dade2aa" stroke="${INK}" stroke-width="3"/>`+ut(`M${f[0]+4} ${f[1]+12} q30 6 24 -22 v-22`,"none",SARGA,5) : "") + [v.blab,v.jlab].map((p,i)=>{const a=tovabb([v.bterd,v.jterd][i],p,s.v?28:0);return s.v?vonal(p,a,10,ZOLD):vonal(p,plusz(p,i?24:-24,0),9,ZOLD);}).join("") + forg(koz(v.cs,v.ny),szog(v.cs,v.ny),teglalap(-24,s.v?-20:8,46,13,SARGA)) + (s.v ? [0,1,2,3].map(i=>kor([f[0]+20+Math.sin(t/200+i)*5,f[1]-30-((t/10+i*22)%90)],3+i%3,"none","#fff",2)).join("") : "") + (s.gy ? kor(plusz(j,2,-10),9,"#fff") : ""));
+
+F("evezős", 0, k => [k.v(7,600,{},{cs:[172,262],ny:[206,196],bk:[256,212],jk:[262,214],nez:[3,0]},{cs:[164,262],ny:[138,194],bk:[186,206],jk:[192,208],nez:[3,0]}), k.v(3,240,{bk:[230,212]},{jk:[208,158]},{jk:[166,158]}), k.v(5,340,{},{cs:[172,262],ny:[206,196],bk:[256,212],jk:[262,214]},{cs:[164,262],ny:[138,194],bk:[186,206],jk:[192,208]}), k.h(700,{bk:[130,110],jk:[230,110]})],
+  (s,u,t) => hullam(268,t) + ut("M330 60 a12 12 0 0 1 4 -20 a15 15 0 0 1 30 4 a10 10 0 0 1 0 16 z","#fff","#9ab",2), (v,s,u,t,b,j) => ut("M70 272 H340 q-14 34 -50 34 H120 q-36 0 -50 -34 z","#b9773f") + ut(`M${j} L${(p=>`${p[0]} ${p[1]}`)([420-j[0]*1.05, 312])}`,"none",FA,5) + `<ellipse cx="${420-j[0]*1.05}" cy="312" rx="16" ry="7" fill="${PIROS}"/>`, { alap:{cs:[172,262],ny:[180,192],bl:[258,290],jl:[262,290],bk:[230,212],jk:[236,214]}, all:{oldal:1}, be:false });
+
+F("zsoké", 0, k => { const L={cs:[186,196],ny:[212,132],bl:[190,268],jl:[196,270],bk:[246,176],jk:[250,178],nez:[5,0]}; return [
+  k.h(300,{...L,cs:[190,206],ny:[194,134]},{}), k.v(2,220,{...L,cs:[190,206],ny:[200,136]},{jk:[262,160]},{jk:[272,174]},{}), k.v(8,220,L,{cs:[186,190],ny:[214,126]},{cs:[186,202],ny:[212,138]},{fut:1}), k.v(3,200,{...L,cs:[186,192],ny:[218,132]},{jk:[186,120]},{jk:[160,190]},{fut:1,os:1}), k(300,L,{fut:1}), k(400,{...emel(20,L)},{fut:1,ak:1}), k.v(4,220,L,{cs:[186,190],ny:[214,126]},{cs:[186,202],ny:[212,138]},{fut:1}), k.h(900,{...L,cs:[190,206],ny:[192,134],jk:[240,75],bk:[238,176]},{gy:1})]; },
+  (s,u,t) => lo(t,s.fut) + (s.fut?[0,1,2].map(i=>ut(`M${400-(t/2+i*150)%460} 319 q8 -14 14 0`,"none",ZOLD,4)).join(""):"") + (s.gy?szoveg(330,110,"1.",44,SARGA):""), (v,s,u,t,b,j,f) => sapka(f,PIROS) + ut(`M${b} Q270 200 292 194`,"none","#4a2c20",3) + (s.os?vonal(j,plusz(j,-26,-14),4,"#333"):""), { all:{oldal:1}, be:false });
+
+F("játékvezető", -40, k => [
+  k.h(200,{jk:[222,170],nez:[0,5]},{}), k.seta(-40,30), k.x(30).h(500,{jk:[208,134]},{sip:1}), k.x(30).h(600,{jk:[286,140],nez:[6,0]}), k.x(30)(300,{jk:[214,185],nez:[0,4]}), k.x(30).h(1100,{jk:[232,70],nez:[6,0]},{lap:1}),
+  k.x(30).v(4,140,{bk:[182,190],nez:[0,5]},{jk:[208,188]},{jk:[218,194]},{ir:1}), k.x(30).v(2,300,{},{bk:[130,170],jk:[270,170]},{bk:[180,190],jk:[220,190]}), k.x(30).h(400,{bk:[186,170],jk:[214,168],nez:[0,5]},{ora:1}), k.x(30).h(400,{jk:[208,134]},{sip:1}), k.x(30).h(700,{jk:[250,80],bk:[150,80]},{sip:1})],
+  () => alak(345,{rossz:1}) + foci(70,305), (v,s,u,t,b,j,f) => (s.sip ? szoveg(f[0]-60,f[1],"fíííí!",22,PIROS)+vonal([f[0]+2,f[1]+12],[f[0]+12,f[1]+13],6,"#777") : "") + (s.lap ? teglalap(j[0]-9,j[1]-28,18,26,SARGA) : "") + (s.ir ? teglalap(b[0]-2,b[1]-10,24,28,SARGA)+vonal(j,plusz(j,7,-14),3) : "") + (s.ora ? kor(b,7,"#fff") : ""));
+
+F("edző", -60, k => [
+  k.h(300,{jk:[208,134]},{sip:1}), k.v(3,350,{},{bk:[170,205],jk:[230,205],cs:[200,262],ny:[200,192],bl:[160,318],jl:[240,318]},{bk:[170,205],jk:[230,205]}), k.v(4,200,{},{...emel(16,{bk:[150,90],jk:[250,90],bl:[150,310],jl:[250,310]})},{bk:[168,220],jk:[232,220]}),
+  k.v(2,280,{bl:[172,318]},{jk:[280,150],bk:[170,205],nez:[6,0]},{jk:[262,170],bk:[170,205],nez:[6,0]}), k.h(900,{bk:[176,205],jk:[230,170],nez:[3,5]},{st:1}), k.v(4,130,{bk:[176,205],nez:[6,0]},{jk:[262,120]},{jk:[250,150]}), k.v(5,130,{},{bk:[186,165],jk:[214,165]},{bk:[198,165],jk:[202,165]}), k.jo()],
+  (s,u,t) => { const d=Math.abs(Math.sin(t/300))*18; return `<g transform="translate(0 ${-d})">${alak(300)}${alak(355)}</g>`; }, (v,s,u,t,b,j,f) => sapka(f,PIROS) + ut(`M${v.vall[0]-8} ${v.vall[1]} l8 24 l8 -24`,"none",SARGA,3) + (s.sip ? szoveg(f[0]+70,f[1]-10,"fíí!",22,PIROS) : kor([v.vall[0],v.vall[1]+26],5,"#777")) + (s.st ? kor(plusz(j,2,-12),13,"#fff")+vonal(plusz(j,2,-12),plusz(j,7,-18),2,PIROS)+vonal(plusz(j,2,-26),plusz(j,2,-30),5) : ""));
+
+F("ejtőernyős", 0, k => { const Z={cs:[196,150],ny:[214,84],bk:[140,60],jk:[290,60],bl:[130,190],jl:[230,220]}, E=y=>({cs:[200,y+76],ny:[200,y+3],bk:[168,y-52],jk:[232,y-52],bl:[184,y+155],jl:[216,y+155],nez:[0,4]}); return [
+  k.h(300,{bk:[182,175],jk:[218,175],nez:[0,5]},{g:1}), k.h(400,{bk:[178,112],jk:[222,112]},{g:1}), k(300,{cs:[204,236],ny:[216,166],bk:[160,190],jk:[250,190]},{g:1}), k(400,{...Z},{g:1,z:1}), k.v(4,280,Z,{bk:[138,66],jk:[286,52]},{bk:[142,52],jk:[292,66],bl:[128,182]},{z:1}), k(350,{...Z,jk:[214,120]},{z:1}), k(250,E(160),{z:1,e:1}), k(300,E(140),{z:1,e:1}), k.v(2,600,{},{...E(148),x:-20},{...E(158),x:20},{z:1,e:1}), k(800,E(165),{z:1,e:1}), k(250,{cs:[196,270],ny:[206,204],bk:[150,240],jk:[250,240]},{f:1}), k.orul({f:1})]; },
+  (s,u,t) => s.z ? teglalap(0,0,400,340,"#d9effc","none")+[0,1,2,3].map(i=>{const y=340-(t/(s.e?14:4)+i*110)%400,x=[50,330,100,300][i];return ut(`M${x} ${y} a10 10 0 0 1 4 -18 a13 13 0 0 1 26 2 a9 9 0 0 1 0 16 z`,"#fff","#bcd",2);}).join("") : s.g ? ut("M40 60 H400 M40 60 V319","none","#95a5a6",9) : ut("M150 318 q60 -34 130 0 z",PIROS),
+  (v,s,u,t,b,j,f) => sapka(f,"#e67e22",0) + (s.e ? ut(`M${b} L${v.x+120} ${b[1]-50} M${j} L${v.x+280} ${b[1]-50} M${b} L${v.x+175} ${b[1]-50} M${j} L${v.x+225} ${b[1]-50}`,"none","#777",2)+ut(`M${v.x+110} ${b[1]-46} q90 -76 180 0 q-22 -14 -45 0 q-22 -14 -45 0 q-22 -14 -45 0 q-22 -14 -45 0 z`,PIROS) : s.f ? "" : teglalap(koz(v.cs,v.ny)[0]-26,koz(v.cs,v.ny)[1]-26,20,44,ZOLD)), { be:false });
+
+/* ----- Mesterségek ----- */
+F("szabó", -30, k => [
+  k.h(200,{bk:[230,170],jk:[262,170],nez:[5,0]},{m:1}), k.h(500,{bk:[262,165],jk:[284,190],ny:[214,150],nez:[5,2]},{m:1}), k.h(500,{bk:[262,150],jk:[270,232],ny:[214,152],nez:[5,4]},{m:1}), k.v(3,140,{bk:[182,190],nez:[0,5]},{jk:[208,188]},{jk:[218,194]},{ir:1}),
+  k.v(4,220,{bk:[182,205],nez:[2,5]},{jk:[206,200]},{jk:[224,202]},{ollo:1}), k.h(500,{bk:[192,140],jk:[214,138],nez:[2,3]},{tu:1}), k.v(5,300,{bk:[186,200],nez:[0,5]},{jk:[196,204]},{jk:[250,165]},{tu:1,any:1}), k.h(700,{bk:[262,160],jk:[290,160],ny:[212,149],nez:[6,2]},{kesz:1})],
+  s => vonal([300,250],[300,319],6) + vonal([280,319],[320,319],6) + ut("M276 160 q24 -14 48 0 l-8 50 l8 40 h-48 l8 -40 z","#e8d3b0") + kor([300,140],7,FA) + (s.kesz ? ut("M270 158 l22 -8 l8 30 l8 -30 l22 8 v84 h-60 z",KEK) : ""),
+  (v,s,u,t,b,j) => ut(`M${v.vall[0]-10} ${v.vall[1]+46} V${v.vall[1]-4} q10 -10 20 0 v50`,"none",SARGA,5) + (s.m ? vonal(b,j,5,SARGA) : "") + (s.ir ? teglalap(b[0],b[1]-8,24,26,"#fff")+vonal(j,plusz(j,7,-14),3) : "") + (s.ollo ? ut(`M${b[0]-20} ${b[1]} h60 v30 h-60 z`,KEK)+kor(plusz(j,8,-6),5)+kor(plusz(j,8,6),5)+vonal(plusz(j,4,-4),plusz(j,-22,Math.sin(t/70)*8+4),3,FEM)+vonal(plusz(j,4,4),plusz(j,-22,-Math.sin(t/70)*8-4),3,FEM) : "") + (s.any ? ut(`M${b[0]-16} ${b[1]} h34 v34 h-40 z`,KEK) : "") + (s.tu ? vonal(plusz(j,-10,3),j,2,"#555")+ut(`M${j} Q${koz(b,j)[0]} ${koz(b,j)[1]+16} ${b}`,"none",PIROS,1.5) : ""));
+
+F("varrónő", 0, k => [
+  k.h(500,{bk:[232,175],jk:[248,172],nez:[4,3]},{cer:1}), k(300,{bk:[238,226],jk:[262,226]}), k(200,{bk:[238,226],jk:[292,180]}), k.v(9,120,{nez:[4,5],bl:[230,318]},{bk:[242,228],jk:[262,228],jl:[242,312]},{bk:[250,228],jk:[270,228],jl:[242,318]},{var:1}), k.h(400,{bk:[226,190],jk:[262,190],nez:[3,3]},{any:1}), k.v(2,180,{nez:[3,4]},{bk:[226,200],jk:[262,185]},{bk:[226,185],jk:[262,200]},{any:1}), k.v(6,120,{nez:[4,5]},{bk:[242,228],jk:[262,228],jl:[242,312]},{bk:[250,228],jk:[270,228],jl:[242,318]},{var:1}), k.h(300,{bk:[220,176],jk:[226,172]},{any:2}), k.h(900,{bk:[196,190],jk:[250,190],nez:[0,5]},{any:3})],
+  () => szek(185) + asztal(228,130,238), (v,s,u,t,b,j) => ut("M330 236 v-52 h-62 v24 h12 v-8 h30 v36 z","#333")+kor([334,196],10,FEM)+vonal([274,208],[274,(s.var?218+Math.sin(t/25)*8:222)],2,"#555")+teglalap(262,232,72,5,"#777")+(s.var?ut("M232 236 q20 -8 60 -2 l20 26 h-70 z","#e84393"):s.any?ut(s.any===3?`M${b} L${j} l10 60 h-74 z`:`M${b} L${j} l4 40 h-44 z`,"#e84393"):"")+(s.cer?vonal(plusz(b,2,-2),plusz(b,2,-14),2)+ut(`M${j} q-10 -14 -14 -10`,"none",PIROS,1.5):""), { alap:{...ULOJ,bk:[238,226],jk:[262,226]}, all:{oldal:1}, be:false });
+
+F("cipész", 0, k => { const T={bk:[208,222],nez:[2,5]}; return [
+  k.h(700,{bk:[210,175],jk:[232,175],nez:[2,3]},{c:2}), k.v(3,220,T,{jk:[246,222]},{jk:[222,214]},{c:1,kef:1}), k(300,{...T,jk:[208,138]},{c:1}), k.v(6,170,T,{jk:[250,165]},{jk:[228,205]},{c:1,k:1}), k.v(4,260,{nez:[2,5]},{bk:[204,215],jk:[228,212]},{bk:[150,190],jk:[272,180]},{c:1,cer:1}), k.v(6,90,T,{jk:[244,212]},{jk:[216,212]},{c:1,rongy:1}), k.h(900,{bk:[180,215],jk:[250,140],nez:[4,-3]},{c:3})]; },
+  () => szek() + asztal(290,80,246)+[300,332].map(x=>ut(`M${x} 244 v-22 h10 q2 12 18 12 v10 z`,"#8b5a2b")).join(""), (v,s,u,t,b,j) => { const c=s.c===2?plusz(koz(b,j),-18,0):s.c===3?plusz(j,-12,-20):[196,222]; return (s.c===1?vonal([204,262],[204,238],8,"#555"):"")+ut(`M${c} v-20 h16 q2 14 28 16 v10 h-44 z`,"#8b5a2b")+(s.k?kalapacs(v,"#555",22,9):"")+(s.kef?vonal(plusz(j,-10,2),plusz(j,10,2),8,SARGA):"")+(s.cer?ut(`M${b} L212 214 L${j}`,"none","#555",2):"")+(s.rongy?ut(`M${j[0]-12} ${j[1]-6} h24 l-4 14 h-18 z`,SARGA):"")+(s.c===3?szoveg(j[0]+30,j[1]-30,"✨",24):""); }, { alap:{...ULO,bk:[175,240],jk:[228,240]}, be:false });
+
+F("kovács", -30, k => { const U={bk:[256,222],nez:[5,4]}, ut_=[k(320,{...U,jk:[232,90],ny:[202,146]},{f:1}), k(130,{...U,jk:[270,210],ny:[216,152]},{f:1}), k(120,{...U,jk:[268,200],ny:[214,152]},{f:1,sz:1})]; return [
+  k.v(4,260,{nez:[-5,0],ny:[192,147]},{bk:[140,130]},{bk:[140,190]},{fuj:1}), k.h(400,{bk:[122,210],ny:[182,150],nez:[-6,4]},{f:1}), k(400,{...U,jk:[232,160]},{f:1}), ut_,ut_,ut_, k(300,{bk:[215,170],jk:[220,215],nez:[4,2]},{f:1}), ut_,ut_, k.h(900,{...TERD,bk:[270,268],jk:[240,250],nez:[5,5]},{f:1,goz:1}), k.homlok(), ]; },
+  (s,u,t) => ut("M10 319 V230 H90 V319 Z","#7f8c8d")+ut(`M24 230 q-2 -${s.fuj?40:24} 14 -${s.fuj?46:30} q10 14 14 -${s.fuj?14:2} q18 16 16 ${s.fuj?62:34} z`,"#ff9f43","#d35400") + ut("M218 232 h70 q-4 18 -24 20 v30 h14 v37 h-50 v-37 h14 v-30 q-18 -4 -24 -20 z","#555") + ut("M306 290 h50 v29 h-50 z","#8b5a2b"),
+  (v,s,u,t,b,j,f) => ut(`M${v.vall[0]-14} ${v.vall[1]+14} h28 l8 84 h-44 z`,"#a0522d") + (s.fuj?vonal(b,[b[0],70],3):"") + (s.f ? (d=>vonal(b,plusz(b,d*26,3),4,"#555")+vonal(plusz(b,d*26,3),plusz(b,d*48,4),8,s.goz?"#777":"#ff5722"))(b[0]<v.x+160?-1:.7)+(s.goz?"":vonal(j,tovabb(v.jkonyok,j,28),5,FA)+kalapacs(v,"#444",28,14)) : "") + (s.sz?szikra(258,224,t):"") + (s.goz?[0,1,2].map(i=>szoveg(300+i*14,280-(t/12+i*20)%60,"~",28,"#999")).join(""):""));
+
+F("asztalos", -40, k => { const A={bk:[250,222],ny:[218,154],cs:[196,224],nez:[5,5]}; return [
+  k.h(700,{jk:[214,160],bk:[178,196],nez:[4,0]},{d:1}), k.v(6,320,{cs:[196,226],nez:[5,5]},{bk:[234,216],jk:[250,220],ny:[208,152]},{bk:[284,216],jk:[300,220],ny:[238,162]},{gy:1}), k.h(500,{cs:[196,250],ny:[222,190],jk:[262,230],bk:[180,240],huny:1,nez:[5,3]},{hu:1,huny:1}), k.kor(4,110,"jk",[276,222],16,3,A,{cs:1}), k(250,{bk:[250,190],jk:[262,196],ny:[214,150]}), k.h(500,{bk:[240,176],jk:[258,176],ny:[206,150],nez:[4,3]},{fu:1}), k.v(3,250,{nez:[5,4],...HAJT},{jk:[262,215]},{jk:[288,215]},{ecs:1}), k.jo()]; },
+  () => asztal(212,160,240,"#b98a50")+teglalap(226,228,130,12,"#f0cf95"), (v,s,u,t,b,j,f) => vonal([f[0]+18,f[1]+2],[f[0]+32,f[1]-16],5,PIROS) + (s.d?teglalap(b[0],b[1]-46,14,90,"#f0cf95"):"") + (s.gy?ut(`M${b[0]-8} 228 v-12 h56 v12 z`,FA)+vonal([b[0]+30,216],[b[0]+22,204],6,"#777")+[0,1,2].map(i=>ut(`M${b[0]+10+i*14} ${208-i*5} q8 -10 12 0 q-2 8 -8 4`,"none","#d8a657",3)).join(""):"") + (s.cs?teglalap(j[0]-12,j[1]-2,24,9,"#e67e22"):"") + (s.fu?ut(`M${f[0]+20} ${f[1]+14} h26 m-24 8 h24`,"none","#9ab",3):"") + (s.ecs?vonal(plusz(j,4,-14),j,5,FA)+teglalap(j[0]-7,j[1],14,10,"#6b4423"):""));
+
+F("kőműves", -40, k => { const sor=n=>[k(400,{...TERD,bk:[150,285],jk:[170,285],ny:[186,198],nez:[-5,5]},{n}), k(400,{jk:[262,180],bk:[190,200]},{n,t:1}), k.v(2,200,{...HAJT,bk:[200,210],nez:[5,5]},{jk:[262,232-n*13]},{jk:[292,232-n*13]},{n,k:1,m:1}), k(400,{...HAJT,bk:[256,225-n*13],jk:[284,225-n*13],nez:[5,5]},{n,t:1}), k.v(2,130,{...HAJT,bk:[250,240-n*13],nez:[5,5]},{jk:[272,205-n*13]},{jk:[272,216-n*13]},{n:n+1,k:1})]; return [
+  k.kor(2,150,"jk",[160,268],14,5,{...TERD,ny:[186,200],nez:[-4,5]},{n:0,k:1}), sor(0),sor(1),sor(2), k.h(700,{...HAJT,bk:[250,186],jk:[296,186],nez:[5,4]},{n:3,v:1}), k.homlok({n:3})]; },
+  s => [0,1,2].map(r=>[0,1,2].map(i=>teglalap(236+i*38+(r%2)*10,297-r*22,38,22,"#c0573b","#eee")).join("")).join("") + [0,1,2].slice(0,s.n||0).map(i=>teglalap(238,240-i*13,46,13,"#d2694a","#fff")).join("") + teglalap(80,298,50,21,"#c0573b")+teglalap(88,277,38,21,"#c0573b"),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-24} ${f[1]-10} l8 -20 h32 l8 20 z`,"#fff") + (s.t?teglalap(b[0]-2,b[1]-6,Math.max(34,j[0]-b[0]),16,"#d2694a"):"") + (s.k?vonal(j,plusz(j,8,6),6,FA)+ut(`M${j[0]+8} ${j[1]+4} l26 4 l-22 12 z`,FEM):"") + (s.m?kor(plusz(j,20,2),5,"#bbb"):"") + (s.v?teglalap(b[0]-4,b[1]-4,64,11,SARGA)+teglalap(b[0]+20,b[1]-2,14,7,"#aef5a0"):""));
+
+F("szobafestő", -60, k => { const h={jk:[262,235],bk:[228,212]}; return [
+  k.h(300,{...TERD,jk:[240,290],nez:[4,5]},{h:1}), k.v(2,200,{...TERD,nez:[4,5]},{jk:[230,292]},{jk:[254,292]},{h:1}), k.v(4,420,{bk:[234,170],ny:[206,146],nez:[6,-2]},{jk:[262,92]},{jk:[272,200]},{h:1,f:1}), k.seta(-60,0,{jk:[262,150],bk:[225,175]},{h:1,f:1}), k.x(0).v(4,420,{bk:[234,170],ny:[206,146],nez:[6,-2]},{jk:[262,92]},{jk:[272,200]},{h:1,f:2}), k.x(0).h(400,{bk:[160,170],jk:[226,200],nez:[0,-6]},{f:3}), k.x(0).homlok({f:3}), k.x(0).h(600,{bk:[170,205],jk:[230,205],ny:[196,145],nez:[5,0]},{f:3})]; },
+  s => teglalap(170,40,225,279,"#f7f3e8","#ccc") + (s.f ? teglalap(200,44,s.f===1?70:s.f===2?120:192,272,"#a9d8a0","none") : "") + ut("M150 286 h40 l-5 33 h-30 z","#7bc67e"), (v,s,u,t,b,j,f) => ut(`M${f[0]-28} ${f[1]-10} L${f[0]} ${f[1]-46} L${f[0]+28} ${f[1]-10} z`,"#fff") + (s.h ? (c=>vonal(b,c,4,FA)+vonal(c,plusz(c,10,-4),3,"#777")+teglalap(c[0]+8,c[1]-24,14,38,ZOLD))(plusz(j,14,-14)) : ""));
+
+F("villanyszerelő", -200, k => { const L=(d,p)=>emel(d,{cs:[200,222],ny:[200,150],bl:[186,318],jl:[214,308],...p}); const y=k.x(-10); return [
+  k.seta(-200,-10,{jk:[232,235]}), y(400,L(24,{bk:[180,150],jk:[222,190]})), y(400,L(48,{bk:[180,190],jk:[222,150]})), y(400,L(70,{bk:[180,150],jk:[222,190]})), y.h(200,L(74,{jk:[244,88],bk:[180,190],nez:[4,-6]})), y.kor(3,130,"jk",[244,14],7,5,L(74,{bk:[180,190],nez:[4,-6]}),{}), y.h(300,L(74,{jk:[250,190],bk:[180,190],nez:[4,3]}),{r:1}), y.kor(3,130,"jk",[244,14],7,5,L(74,{bk:[180,190],nez:[4,-6]}),{uj:1}),
+  y(200,L(74,{jk:[246,86],nez:[4,-6]}),{uj:1}), y.v(7,60,{},L(74,{jk:[246,86],bk:[140,110],ny:[192,150]}),L(74,{jk:[246,90],bk:[150,96],ny:[210,146]}),{uj:1,raz:1}), y.h(500,L(74,{jk:[230,130],bk:[170,130]}),{uj:1,fust:1}), y(500,L(30,{bk:[180,150],jk:[222,190]}),{uj:1}), y(400,{},{uj:1}), y.seta(-10,-70,{},{uj:1}), y.x(-70).h(300,{bk:[118,165],nez:[-6,0]},{uj:1}), y.x(-70).h(900,{bk:[118,165],jk:[250,120],nez:[4,-5]},{uj:2})]; },
+  (s,u,t) => letra(190) + teglalap(28,150,18,28,"#fff") + vonal([237,0],[237,s.r?14:10],4) + (s.r?"":kor([237,26],12,s.uj===2?"#ffe54d":"#eee")) + (s.uj===2?szikra(237,26,0,SARGA):""), (v,s,u,t,b,j,f) => sapka(f,SARGA) + teglalap(v.cs[0]-14,v.cs[1]-6,28,9,FA) + (s.r?kor(plusz(j,4,-8),10,"#aaa"):"") + (s.raz?szikra(j[0],j[1],t,SARGA)+szikra(f[0],f[1]-20,t,SARGA)+szoveg(330,90,"ZZZ!",28,PIROS):"") + (s.fust?[0,1,2].map(i=>kor([f[0]-10+i*10,f[1]-34-(t/14+i*12)%30],5,"#bbb","none")).join(""):""), { be:false });
+
+F("vízvezeték-szerelő", -60, k => { const T={cs:[196,262],ny:[226,205],bl:[150,318],jl:[236,318],nez:[5,4]}; return [
+  k.h(300,{bk:[176,128],jk:[224,128],nez:[5,5]},{cs:1}), k(500,{...T,bk:[262,262],jk:[268,240]},{cs:1}), k.v(3,380,{...T,bk:[258,275]},{jk:[288,225]},{jk:[286,272]},{cs:1,k:1}), k(200,{...T,bk:[258,275],jk:[290,270],ny:[232,208]},{cs:1,k:1}), k(200,{cs:[190,268],ny:[176,205],bk:[180,150],jk:[230,190],bl:[150,318],jl:[236,318],nez:[0,-3]},{sp:1}), k.v(5,130,{cs:[190,268],bl:[150,318],jl:[236,318]},{ny:[174,205],bk:[186,165],jk:[212,170]},{ny:[184,205],bk:[180,175],jk:[218,162]},{sp:1}), k.v(5,250,{...T,bk:[262,262],ny:[230,208]},{jk:[288,225]},{jk:[286,272]},{sp:1,k:1}), k.h(400,{...T,jk:[262,240]},{}), k.homlok(), k.jo()]; },
+  (s,u,t) => ut("M250 180 h110 q-4 44 -40 44 h-30 q-36 0 -40 -44 z","#eaf2f8")+ut("M305 224 v30 q0 14 -16 14 h-18 v51","none","#8f9ba8",12)+teglalap(258,258,26,20,"#6c7a89")+ut("M305 180 v-30 h-20 v10","none","#8f9ba8",8)+(s.cs?kor([262,280+(t/6)%36],4,KEK,"none"):"")+(s.sp?ut("M262 262 q-30 -60 -60 -70 M264 258 q-10 -60 -44 -100 M268 258 q6 -60 20 -80","none","#5dade2",6)+`<ellipse cx="240" cy="321" rx="80" ry="7" fill="#9fd3f0"/>`:""),
+  (v,s,u,t,b,j,f) => sapka(f,KEK) + (s.k?(c=>vonal(j,c,8,PIROS)+ut(`M${plusz(c,-10,-6)} l-2 14 M${plusz(c,8,-6)} l2 14 M${plusz(c,-10,-6)} h18`,"none","#777",5))([212,265]):""));
+
+F("autószerelő", -60, k => [
+  k(400,{bk:[250,190],jk:[270,190],ny:[212,150],nez:[6,3]}), k.h(300,{jk:[262,100],bk:[245,110],ny:[208,145],nez:[5,2]},{ny:1}), k.h(700,{...HAJT,ny:[232,162],bk:[278,215],jk:[262,215],nez:[6,5]},{ny:1}), k.v(4,240,{...HAJT,ny:[232,162],bk:[262,215],nez:[6,5]},{jk:[284,190]},{jk:[292,218]},{ny:1,k:1}), k.h(700,{bk:[190,160],jk:[214,196],nez:[0,3]},{ny:1,ol:1}), k(400,{...HAJT,ny:[232,162],jk:[284,208],nez:[6,5]},{ny:1}), k.v(5,150,{nez:[0,5]},{bk:[188,190],jk:[210,194]},{bk:[204,194],jk:[194,190]},{ny:1,rongy:1}), k(300,{jk:[262,100]},{ny:1}), k(200,{jk:[270,190]},{}),
+  k(400,{...TERD,bk:[264,288],jk:[272,262]}), k.v(3,260,{...TERD,bk:[258,290],nez:[5,5]},{jk:[276,250]},{jk:[284,284]},{k:1}), k.jo()],
+  (s,u,t) => ut("M212 290 v-34 q0 -16 20 -18 l54 -6 l28 -44 h86 v102 z",PIROS)+ut("M300 230 l18 -34 h60 v34 z","#dff")+kor([256,294],24,"#333")+kor([256,294],10,"#bbb")+kor([378,294],24,"#333") + (s.ny?ut("M284 232 L228 165","none",PIROS,8)+[0,1].map(i=>kor([240+i*12,222-(t/14+i*20)%40],6,"#ccc","none")).join(""):""), (v,s,u,t,b,j,f) => sapka(f,KEK) + (s.k?forg(j,szog(v.jkonyok,j),ut("M-6 0 H30","none",FEM,7)+ut("M42 -8 q-14 0 -12 8 t12 8","none",FEM,6)):"") + (s.ol?vonal(b,plusz(b,24,36),4,FEM)+vonal(plusz(b,14,21),plusz(b,24,36),5):"") + (s.rongy?ut(`M${koz(b,j)[0]-12} ${koz(b,j)[1]-4} h24 l-4 22 h-16 z`,SARGA):""));
+
+F("hegesztő", -40, k => { const H={...HAJT,bk:[240,214],nez:[5,5]}; return [
+  k.h(300,{bk:[184,190],jk:[216,190],nez:[0,5]}), k.h(400,{bk:[178,90],jk:[222,90]},{m:2}), k.h(300,{bk:[176,120],jk:[224,120]},{m:1}), k(400,{...H,jk:[250,200]},{m:1,p:1}), k(1500,{...H,jk:[284,204]},{m:1,p:1,sz:1}), k(300,{...H,jk:[250,196]},{m:1,p:1}), k(1500,{...H,jk:[284,204]},{m:1,p:1,sz:1}), k.h(700,{jk:[224,92],bk:[170,210],...HAJT,nez:[5,5]},{m:2}), k.v(3,150,{...H},{jk:[270,190]},{jk:[270,212]},{m:2,ka:1}), k.jo({m:2})]; },
+  () => asztal(206,150,242,"#777") + ut("M214 240 v-14 h60 v14 z M274 240 v-22 h60 v22 z","#a7b0b8") + kor([370,300],18,ZOLD), (v,s,u,t,b,j,f) => (s.m===1?ut(`M${f[0]-22} ${f[1]-24} h44 v34 l-12 16 h-20 l-12 -16 z`,"#444")+teglalap(f[0]-13,f[1]-10,28,11,"#1b4d3e"):s.m===2?ut(`M${f[0]-22} ${f[1]-24} h44 v-26 h-44 z`,"#444"):"") + (s.p?vonal(j,plusz(j,8,14),7,"#555")+ut(`M${j} q30 60 86 90`,"none","#333",4):"") + (s.sz?szikra(j[0]+10,j[1]+18,t)+kor([j[0]+10,j[1]+18],9,"#cdf6ff","#5dade2",3):"") + (s.ka?kalapacs(v):""));
+
+F("kéményseprő", -200, k => { const y=k.x(-10), L=(d,p)=>emel(d,{bl:[186,318],jl:[214,306],...p}), T=(p)=>emel(70,{bl:[186,318],jl:[222,318],...p}); return [
+  k.seta(-200,-10,{jk:[222,175]},{s:2}), y(350,L(18,{bk:[180,150],jk:[222,195]}),{s:2}), y(350,L(36,{bk:[180,195],jk:[222,150]}),{s:2}), y(350,L(54,{bk:[180,150],jk:[222,195]}),{s:2}), y(350,T(),{s:2}), y.h(300,T({bk:[232,180],jk:[258,170],nez:[5,4]}),{s:1}), y.v(4,300,{},T({ny:[212,150],bk:[262,205],jk:[266,190],nez:[5,5]}),T({ny:[202,143],bk:[262,130],jk:[266,110],nez:[5,3]}),{s:1,por:1}), y.v(3,150,{},T({ny:[206,158],jk:[208,136]}),T({ny:[196,145],jk:[212,136]}),{s:2,kohog:1}), y.h(300,T({jk:[222,112]}),{s:2,ko:1}), y.v(2,250,{},T({jk:[180,112]}),T({jk:[222,112]}),{s:2,ko:1}), y.h(700,T({bk:[180,190],jk:[262,90]}),{s:2,ko:1})]; },
+  (s,u,t) => ut("M110 250 H400 V319 H110 Z","#d98c6a")+ut("M100 250 H400","none","#8b3a2b",9)+teglalap(240,198,42,52,"#b5523b")+teglalap(235,190,52,10,"#8b3a2b")+(s.por?[0,1,2,3].map(i=>kor([255+i*6,180-(t/8+i*18)%70],8,"#666","none")).join(""):""), (v,s,u,t,b,j,f) => ut(`M${f[0]-16} ${f[1]-22} h32 v-26 h-32 z`,"#222")+vonal([f[0]-24,f[1]-22],[f[0]+24,f[1]-22],5) + (s.s===1?vonal([j[0],j[1]-50],plusz(j,0,34),3)+[0,45,90,135].map(a=>forg(plusz(j,0,36),a,vonal([-12,0],[12,0],3))).join(""):kor(plusz(v.vall,-2,22),22,"none","#333",4)) + (s.ko?kor(plusz(f,-10,8),4,"#666","none")+kor(plusz(f,12,-10),5,"#666","none"):"") + (s.kohog?szoveg(f[0]-50,f[1]+4,"köh!",20):""), { be:false });
+
+F("szobrász", -40, k => { const V={bk:[272,170],nez:[6,1]}; const u1=y=>k.v(4,170,{ny:[210,148],nez:[6,1],bk:[272,y]},{jk:[238,y-30]},{jk:[258,y-2]},{v:1,k:1,y}); return [
+  k.h(600,{jk:[214,138],bk:[180,200],nez:[6,0]},{n:0}), k.h(600,{bk:[230,128],jk:[262,128],nez:[6,0]},{n:0}), u1(150).map(q=>({...q,s:{...q.s,n:0}})), u1(185).map(q=>({...q,s:{...q.s,n:1}})), u1(215).map(q=>({...q,s:{...q.s,n:2}})), k.h(400,{bk:[230,176],jk:[250,180],ny:[212,148],nez:[5,1]},{n:3,fuj:1}), k.v(4,130,{nez:[6,1],ny:[210,148]},{jk:[272,140]},{jk:[284,160]},{n:3,r:1}), k.seta(-40,-90,{},{n:3}), k.x(-90).h(500,{jk:[214,138],ny:[190,147],nez:[6,0]},{n:3}), k.x(-90).orul({n:3})]; },
+  s => teglalap(255,262,90,57,"#999") + (s.n===3?ut("M284 262 q-20 -40 -6 -70 q-10 -4 -6 -14 l16 -4 v-10 M316 262 q20 -40 6 -70 q10 -4 4 -14 l-14 -4 v-10 M284 262 h32","#e8e8e8",INK,3)+ut("M282 262 q-10 -46 0 -90 h36 q10 44 0 90 z","#e8e8e8")+kor([300,148],24,"#e8e8e8")+ut("M292 144 h3 M305 144 h3 M293 157 q7 5 14 0"):ut(s.n===2?"M264 262 q-6 -70 10 -120 h52 q16 50 10 120 z":s.n===1?"M260 262 l2 -130 l20 -14 h40 l18 20 v124 z":"M256 262 V116 H344 V262 Z","#dcdcdc")), (v,s,u,t,b,j,f) => (s.v?vonal(plusz(b,-8,0),plusz(b,18,0),5,"#555"):"")+(s.k?vonal(j,plusz(j,2,-20),5,FA)+teglalap(j[0]-6,j[1]-30,26,14,"#777")+[0,1].map(i=>kor([b[0]+14+i*8,b[1]+(t/4+i*30)%70],3,"#ccc")).join(""):"")+(s.fuj?ut(`M${f[0]+22} ${f[1]+12} h26 m-22 8 h22`,"none","#9ab",3):"")+(s.r?ut(`M${j[0]-8} ${j[1]-8} h20 v18 h-20 z`,SARGA):""));
+
+F("fazekas", 0, k => [
+  k(300,{bk:[190,160],jk:[212,160]},{n:0,l:1}), k.v(2,150,{nez:[2,4]},{bk:[186,190],jk:[214,196]},{bk:[194,196],jk:[206,190]},{n:0,l:1}), k(200,{bk:[190,140],jk:[212,140]},{n:0,l:1}), k(200,{bk:[186,222],jk:[214,222],nez:[0,5]},{n:1}), k.v(4,200,{nez:[0,5]},{bk:[178,228],jk:[222,228],jl:[242,312]},{bk:[180,222],jk:[220,222]},{n:1,f:1}), k(1200,{bk:[180,196],jk:[220,196],nez:[0,5]},{n:2,f:1}), k(700,{bk:[186,205],jk:[214,205],nez:[0,5]},{n:3,f:1}), k(700,{bk:[178,196],jk:[222,196],nez:[0,5]},{n:3,f:1}), k.v(3,300,{bk:[172,215],nez:[2,5]},{jk:[224,205]},{jk:[224,228]},{n:3,f:1,e:1}), k(500,{bk:[178,215],jk:[222,215]},{n:3}), k.h(1000,{bk:[178,150],jk:[222,150],ny:[200,180],nez:[0,-4]},{n:4})],
+  () => szek(), (v,s,u,t,b,j) => { const c=s.n===4?koz(b,j)[1]+16:244; const v_=(h,w)=>ut(`M${200-w} ${c} q-8 -${h/2} 4 -${h} h${2*w-8} q12 ${h/2} 4 ${h} z`,"#c97b4a"); return vonal([200,252],[200,312],8,"#777")+`<ellipse cx="200" cy="312" rx="36" ry="6" fill="#777"/><ellipse cx="200" cy="248" rx="38" ry="7" fill="#aaa" stroke="${INK}" stroke-width="2"/>`+(s.l?kor(koz(b,j),13,"#c97b4a"):s.n===1?ut(`M180 ${c} q2 -26 20 -26 t20 26 z`,"#c97b4a"):s.n===2?v_(30+24*u,18):s.n>=3?v_(54,s.n===3?20:22)+vonal([190,c-54],[210,c-54],4,"#7a4526")+(s.n===4?ut(`M182 ${c-28} l6 -5 l6 5 l6 -5 l6 5 l6 -5 l6 5`,"none","#fff",3):""):"")+(s.f?ut(`M${162+(t/8)%20} 248 h12 M${216-(t/8)%10} 252 h12`,"none","#666",2):"")+(s.e?vonal(j,plusz(j,14,-14),4,FA):""); }, { alap:{...ULO,bk:[170,240],jk:[230,240],bl:[150,318],jl:[250,318]}, be:false });
+
+F("üvegfúvó", -60, k => { const F_={bk:[226,132],jk:[252,136],nez:[3,2]}; return [
+  k(400,{bk:[232,190],jk:[272,205],ny:[214,150],nez:[6,4]},{cs:1,n:0}), k.v(3,220,{ny:[214,150],nez:[6,4]},{bk:[232,186],jk:[272,206]},{bk:[232,194],jk:[272,200]},{cs:1,n:0}), k(500,{...F_},{cs:2,n:1}), k(1100,{...F_,ny:[196,144]},{cs:2,n:2}), k(300,{...F_,ny:[200,150]},{cs:2,n:3}), k(1300,{...F_,ny:[196,144]},{cs:2,n:4}), k.v(4,180,{nez:[4,3]},{bk:[222,150],jk:[250,164]},{bk:[222,162],jk:[250,152]},{cs:2,n:5}), k(300,{bk:[230,190],jk:[262,180],nez:[4,3]},{n:6}), k.h(1100,{bk:[180,215],jk:[250,150],nez:[5,-3]},{n:6})]; },
+  (s,u,t) => ut("M290 319 V200 q0 -50 50 -50 t50 50 V319 z","#b5523b")+ut("M308 262 v-34 q0 -30 32 -30 t32 30 v34 z","#ff9f43")+szikra(340,240,t,SARGA), (v,s,u,t,b,j,f) => { if (s.n===undefined) return ""; if (s.n===6) return ut(`M${j[0]-8} ${j[1]} q-18 -14 -4 -32 v-16 h20 v16 q16 18 -2 32 z`,"#8fd3f4cc"); const a=s.cs===2&&s.n<5?[f[0]+10,f[1]+9]:b, z=tovabb(a,j,42), r=[8,8,8+10*u,18,18+14*u,32][s.n]; return vonal(a,z,4,"#777")+kor(tovabb(a,j,42+r),r,s.n<2?"#ff7043":s.n<4?"#ffab91cc":"#a5dcf5cc"); });
+
+F("órás", 0, k => { const O={bk:[232,224],nez:[4,5],ny:[204,184]}; return [
+  k.h(700,{bk:[222,130],jk:[240,132],nez:[4,0]},{o:2}), k.v(2,200,{nez:[4,0]},{bk:[222,140],jk:[240,136]},{bk:[222,130],jk:[240,140]},{o:2}), k.h(300,{jk:[212,126],bk:[230,224]},{o:1}), k.kor(4,140,"jk",[256,220],5,3,O,{o:1,l:1,cs:1}), k(400,{...O,jk:[262,180]},{o:1,l:1,f:1}), k.h(700,{...O,jk:[262,176],nez:[5,0]},{o:1,l:1,f:1}), k(600,{...O,jk:[252,218]},{o:1,l:1,f:1}), k.kor(3,130,"jk",[262,222],6,6,O,{o:1,l:1}), k.h(1000,{bk:[222,124],jk:[238,126],nez:[-3,0],ny:[186,178]},{o:2,tik:1})]; },
+  (s,u,t) => szek(185)+asztal(222,140,238)+teglalap(300,70,60,90,"#a0522d")+kor([330,98],20,"#fff")+ut("M330 98 v-12 M330 98 h9","none",INK,3)+vonal([330,125],[330+Math.sin(t/300)*12,150],3,SARGA), (v,s,u,t,b,j,f) => (p=>kor(p,14,"#fff",SARGA,4)+ut(`M${p} v-8 M${p} l6 3`,"none",INK,2)+teglalap(p[0]-3,p[1]-21,6,5,SARGA))(s.o===2?plusz(j,8,-4):[256,222]) + (s.l?vonal([f[0]+10,f[1]-4],[f[0]+22,f[1]-1],13,"#333"):"") + (s.cs?vonal(j,plusz(j,6,-20),4,FEM):"") + (s.f?ut(`M${j} l-3 12 M${j} l3 12`,"none","#777",2)+kor(plusz(j,0,17),6,SARGA):"") + (s.tik?szoveg(j[0]+60,j[1]-14,"tik-tak",20):""), { alap:{...ULOJ,bk:[232,226],jk:[256,224]}, all:{oldal:1}, be:false });
+
+F("útépítő", -20, k => [
+  k(300,{jk:[262,150],nez:[6,0]}), k.v(2,220,{nez:[6,0]},{jk:[280,130]},{jk:[262,160]}), k.h(200,{bk:[180,200],jk:[224,200]},{l:1}), k.v(16,55,{nez:[0,5]},{bk:[180,198],jk:[224,198],ny:[198,150]},{bk:[180,206],jk:[224,206],ny:[202,154]},{l:1,z:1}), k.homlok(), k.v(10,55,{nez:[0,5]},{bk:[180,198],jk:[224,198],ny:[198,150]},{bk:[180,206],jk:[224,206],ny:[202,154]},{l:1,z:1}), k.v(3,380,{nez:[5,5]},{bk:[200,200],jk:[232,230],ny:[208,152]},{bk:[180,190],jk:[262,215],ny:[214,152]},{la:1}), k.h(500,{jk:[222,200],bk:[170,215]},{})],
+  () => teglalap(0,319,400,21,"#555")+ut("M330 319 l16 -50 h8 l16 50 z","#e67e22")+vonal([340,295],[361,295],7,"#fff")+ut("M40 319 L80 250 L120 319 z",SARGA,PIROS,5), (v,s,u,t,b,j,f) => sapka(f,SARGA)+ut(`M${v.vall[0]-13} ${v.vall[1]+4} h26 v44 h-26 z`,"#e67e22")+vonal([v.vall[0]-13,v.vall[1]+28],[v.vall[0]+13,v.vall[1]+28],5,"#eee")+(s.l?vonal(b,j,7,"#444")+teglalap(koz(b,j)[0]-9,koz(b,j)[1],18,62,SARGA)+vonal(plusz(koz(b,j),0,62),[koz(b,j)[0],320],6,"#777"):"")+(s.z?szikra(182,314,t,"#888")+szoveg(300,140,"BRRRR",26,PIROS):"")+(s.la?(a=>vonal(b,a,5,FA)+forg(a,20,ut("M0 -10 h22 v20 h-22 z",FEM)))(tovabb(b,j,54)):""));
+
+F("bányász", -120, k => { const y=k.x(-50); const cs=[y(420,{bk:[176,95],jk:[190,80],ny:[190,147],nez:[5,0]},{c:1,l:1}), y(170,{...HAJT,bk:[250,190],jk:[274,196],nez:[6,3]},{c:1,l:1}), y(120,{...HAJT,bk:[250,186],jk:[274,192],nez:[6,3]},{c:1,l:1,sz:1})]; return [
+  k.h(300,{jk:[214,92]},{}), k.seta(-120,-50,{cs:[200,232],ny:[210,164],jk:[250,190]},{l:1}), cs,cs,cs, y.homlok({l:1}), cs, y.h(400,{...TERD,jk:[272,290],nez:[5,5]},{l:1}), y.h(900,{jk:[250,140],nez:[5,-1]},{l:1,ar:1}), y.v(4,300,{ny:[176,152],cs:[188,224],nez:[-5,0]},{bk:[118,200],jk:[140,205],x:-55},{bk:[118,200],jk:[140,205],x:-75},{l:1})]; },
+  s => ut("M0 0 H400 V340 H330 q-60 -60 -50 -130 q-10 -70 -60 -120 Q100 50 0 90 Z","#6d5b4b")+[[300,150],[330,230],[320,290]].map(p=>ut(`M${p} l10 -8 l8 10 l-8 10 z`,SARGA)).join("")+ut("M10 262 h64 l-8 40 h-48 z","#777")+kor([26,310],9,"#444")+kor([58,310],9,"#444"), (v,s,u,t,b,j,f) => sapka(f,SARGA)+kor(plusz(f,6,-24),6,"#fff")+(s.l?ut(`M${f[0]+12} ${f[1]-26} l70 -14 v50 z`,"#fff6a955","none"):"")+(s.c?(c=>vonal(b,c,5,FA)+forg(c,szog(b,c),ut("M-6 -30 Q14 0 -6 30","none","#555",7)))(tovabb(b,j,34)):"")+(s.sz?szikra(268,200,t,"#aaa"):"")+(s.ar?ut(`M${plusz(j,-8,-8)} l12 -14 l14 10 l-6 14 z`,SARGA)+szoveg(j[0]+30,j[1]-22,"✨",24):""));
+
+/* ----- Étel, bolt, szolgáltatás ----- */
+F("pincér", -200, k => { const y=k.x(-30), T={bk:[150,118]}; return [
+  k.seta(-200,-30,{jk:[222,190]},{}), y.hajol(), y.v(4,150,{bk:[184,190],nez:[2,5]},{jk:[208,186]},{jk:[220,192]},{ir:1}), y.seta(-30,-110), y.seta(-110,-30,T,{t:1}), y(130,{...T,ny:[212,150],bl:[160,300],bk:[156,130]},{t:1}), y(250,{...T,bk:[144,112],ny:[192,146]},{t:1}), y.h(300,T,{t:1}), y.h(500,{...HAJT,bk:[160,130],jk:[284,215],nez:[5,4]},{t:2}), y.h(1100,{...HAJT,jk:[276,170],bk:[172,215],nez:[5,4]},{o:1,ki:1}), y.h(600,{bk:[180,215],jk:[270,170],nez:[5,0]},{ki:1})]; },
+  s => asztal(262,110,238,"#fff")+alak(368,{y:26})+teglalap(280,232,40,6,"#eee")+(s.ki?ut("M284 230 q16 -22 32 0 z","#e67e22"):""), (v,s,u,t,b,j) => ut(`M${v.vall} l-10 -5 v10 z M${v.vall} l10 -5 v10 z`,INK)+ut(`M${v.cs[0]-16} ${v.cs[1]-10} h32 l4 50 h-40 z`,"#fff")+(s.ir?teglalap(b[0],b[1]-10,22,28,"#fff")+vonal(j,plusz(j,7,-14),3):"")+(s.t?`<ellipse cx="${b[0]}" cy="${b[1]-5}" rx="36" ry="6" fill="#c0c8cf" stroke="${INK}" stroke-width="2"/>`+(s.t===1?ut(`M${b[0]-24} ${b[1]-9} q18 -26 36 0 z`,"#e67e22"):"")+ut(`M${b[0]+16} ${b[1]-10} v-22 h10 v22 z`,"#a5dcf5"):"")+(s.o?forg(j,55,teglalap(-8,-10,16,30,PIROS)+teglalap(-4,-24,8,14,PIROS))+ut(`M${j[0]+18} ${j[1]-8} q10 4 12 40`,"none",PIROS,3)+ut(`M${j[0]+20} ${j[1]+36} h20 l-3 18 h-14 z`,"#fff8"):""), { be:false });
+
+F("cukrász", -40, k => { const h={...HAJT,nez:[5,5]}; return [
+  k.kor(5,100,"jk",[222,196],10,8,{bk:[180,190],nez:[2,5]},{t:1}), k.h(500,{jk:[208,136],bk:[180,190],nez:[0,-4]},{t:2}), k.v(3,420,h,{bk:[250,168],jk:[246,190]},{bk:[290,168],jk:[286,190]},{z:1,n:1}), k.v(2,420,h,{bk:[256,150],jk:[252,172]},{bk:[286,150],jk:[282,172]},{z:1,n:2}), k.v(4,130,h,{jk:[258,140]},{jk:[276,150]},{sz:1,n:3}), k(500,{jk:[250,110],nez:[5,-2]},{cs:1,n:3}), k.h(300,{...HAJT,jk:[272,146],nez:[5,3]},{cs:1,n:3}), k.h(300,{jk:[250,150],nez:[5,2]},{n:4}), k(300,{jk:[206,140]},{n:4}), k.h(500,{jk:[262,125]},{n:4})]; },
+  s => asztal(196,150,240)+teglalap(200,212,86,28,"#f6d7a8")+(s.n?ut("M200 214 q7 14 14 0 t14 0 t14 0 t14 0 t14 0 t16 0 v-6 h-86 z","#ff9ec4"):"")+(s.n>1?teglalap(214,184,58,24,"#f6d7a8")+ut("M214 186 q7 12 14 0 t14 0 t14 0 t16 0 v-6 h-58 z","#ff9ec4"):"")+(s.n>2?[222,236,250,262].map((x,i)=>kor([x,196+(i%2)*6],2.5,[KEK,ZOLD,SARGA,PIROS][i],"none")).join(""):"")+(s.n>3?kor([243,173],7,PIROS)+ut("M243 166 q4 -10 10 -10","none",ZOLD,2):""),
+  (v,s,u,t,b,j,f) => ut(`M${f[0]-18} ${f[1]-16} v-14 q-12 -20 8 -22 q10 -12 22 0 q20 2 8 22 v14 z`,"#fff")+(s.t?ut(`M${b[0]-2} ${b[1]-2} h54 q0 30 -27 30 t-27 -30 z`,"#aab7c4"):"")+(s.t===1?vonal(plusz(j,4,-24),plusz(j,-2,8),4,FEM):"")+(s.z?ut(`M${b[0]-12} ${b[1]-6} h24 l-10 40 h-4 z`,"#fff"):"")+(s.sz?[0,1,2].map(i=>kor([j[0]+i*5-4,j[1]+8+(t/4+i*12)%34],2,[PIROS,KEK,SARGA][i],"none")).join(""):"")+(s.cs?kor(plusz(j,4,6),7,PIROS):""));
+
+F("hentes", -40, k => { const b1=[k(260,{jk:[232,100],bk:[232,220],nez:[5,4]},{b:1}), k(110,{...HAJT,jk:[262,212],bk:[232,222],nez:[5,5]},{b:1})]; return [
+  k.v(5,150,{nez:[2,3]},{bk:[178,180],jk:[196,176]},{bk:[178,180],jk:[222,164]},{f:1}), k.h(300,{jk:[262,120],bk:[180,215],nez:[5,-3]}), k(400,{...HAJT,jk:[270,215],bk:[245,215]},{h:1}), b1,b1,b1,b1, k(300,{bk:[160,200],jk:[240,200]},{h:2}), k.h(500,{bk:[140,130],jk:[260,130],nez:[0,2]},{ko:1}), k.h(700,{...HAJT,jk:[290,205],nez:[6,2]},{m:1}), k.h(500,{jk:[284,185],nez:[6,0]},{cs:1})]; },
+  s => asztal(180,190,240,"#eee")+ut("M190 60 H380 M230 60 v14 M280 60 v14 M330 60 v14","none","#777",4)+ut("M220 74 q10 60 24 6 z",PIROS)+[74,90,106].map(y=>`<ellipse cx="280" cy="${y+8}" rx="7" ry="9" fill="#a93226"/>`).join("")+ut("M316 74 q14 56 28 0 z","#e59866")+(s.m?"":ut("M206 238 q-6 -22 16 -22 h26 q16 4 8 22 z","#e57373"))+ut("M314 240 v-26 h44 v26 z","#ccc")+kor([336,226],9,"#fff"), (v,s,u,t,b,j,f) => ut(`M${v.vall[0]-14} ${v.vall[1]+12} h28 l6 88 h-40 z`,"#fff")+ut(`M${v.vall[0]-6} ${v.vall[1]+50} q8 6 12 -2`,"none",PIROS,4)+(s.b?forg(j,szog(v.jkonyok,j),teglalap(6,-6,34,26,"#cfd8dc")+vonal([-10,0],[8,0],7,FA)):"")+(s.f?vonal(b,plusz(b,56,-10),5,"#cfd8dc")+vonal(plusz(b,-8,2),b,7,FA)+vonal(plusz(j,0,-8),plusz(j,6,12),6,"#777"):"")+(s.ko?Array.from({length:7},(_,i)=>{const w=i/6;return kor([b[0]+(j[0]-b[0])*w,b[1]+Math.sin(w*Math.PI)*50],9,"#a93226");}).join(""):"")+(s.cs?teglalap(j[0]-4,j[1]-8,28,24,"#fff"):""));
+
+F("pénztáros", 0, k => [k.v(4,300,{nez:[2,4]},{bk:[132,224],jk:[196,218],ny:[190,178]},{bk:[204,222],jk:[250,222],ny:[206,178]},{a:1}), k.v(5,120,{bk:[180,226],nez:[4,3]},{jk:[262,190]},{jk:[270,198]},{}), k.h(500,{bk:[140,180],nez:[-5,0]},{}), k.h(300,{bk:[140,180],nez:[-5,0]},{p:1}), k.h(300,{bk:[190,175],jk:[212,150],nez:[2,-3]},{p:2}), k(250,{jk:[262,200]},{f:1}), k.v(3,200,{nez:[2,4]},{bk:[180,205],jk:[192,200]},{bk:[180,205],jk:[215,205]},{f:1,p:3}), k.h(500,{bk:[134,185],nez:[-5,0]},{p:1,f:1}), k.h(500,{bk:[134,175],nez:[-5,0]},{bl:1})],
+  s => szek()+alak(55,{y:4}), (v,s,u,t,b,j) => teglalap(90,240,250,14,"#444")+teglalap(98,254,234,65,"#b0bec5")+teglalap(262,190,52,44,"#333")+teglalap(268,196,40,14,"#9be7a0")+(s.f?teglalap(250,234,60,9,"#ddd"):"")+(s.a?(p=>teglalap(p[0]-9,p[1]-16,18,26,[PIROS,KEK,ZOLD,SARGA][Math.floor(t/600)%4]))(plusz(j,-20,2))+(j[0]>215?szoveg(232,150,"pitty!",20,PIROS)+vonal([200,238],[232,238],3,"red"):""):"")+(s.p===1?teglalap(b[0]-26,b[1]-8,28,15,"#b8e0a5"):s.p===2?teglalap(b[0],b[1]-24,28,15,"#b8e0a5"):s.p===3?[0,1,2].map(i=>kor([b[0]+6+i*7,b[1]-6],5,SARGA)).join(""):"")+(s.bl?teglalap(b[0]-14,b[1]-20,14,34,"#fff"):""), { alap:{...ULO,bk:[165,232],jk:[235,232]}, be:false });
+
+F("zöldséges", -40, k => [
+  k.h(400,{bk:[176,128],jk:[224,128]},{k:1}), k(400,{...HAJT,bk:[250,205],jk:[280,205],nez:[5,4]},{}), k.h(300,{bk:[180,180],jk:[222,180],ny:[200,148],nez:[2,4]},{d:1}), k.v(3,170,{bk:[182,185],nez:[-3,3],ny:[192,148]},{jk:[226,156]},{jk:[210,166]},{d:2}), k.v(4,240,{nez:[4,4],ny:[210,150]},{jk:[272,200],bk:[180,205]},{jk:[200,196],bk:[180,205]},{z:1}), k.h(900,{jk:[222,140],bk:[180,205],nez:[5,-2]},{m:1}), k.h(300,{jk:[222,140],bk:[180,205]},{m:1,al:1}), k.v(2,180,{},{bk:[178,185],jk:[222,195]},{bk:[178,195],jk:[222,185]},{z:1}), k.h(800,{jk:[284,185],nez:[6,0]},{z:2})],
+  s => ut("M210 319 V240 L370 225 V319 Z",FA)+[0,1,2,3,4].map(i=>kor([226+i*13,232-i],8,PIROS)).join("")+[0,1,2].map(i=>kor([300+i*14,224-i],8,"#e67e22")).join("")+ut("M200 90 H390 l-10 30 H210 z","#7bc67e")+[230,270,310,350].map(x=>vonal([x,92],[x,118],10,"#fff")).join("")+(s.d?"":kor([354,212],17,ZOLD)), (v,s,u,t,b,j,f) => (s.k?szoveg(f[0]+78,f[1]-14,"Friss a paprika!",15,ZOLD):"")+(s.d?(c=>`<ellipse cx="${c[0]}" cy="${c[1]}" rx="24" ry="19" fill="${ZOLD}" stroke="${INK}" stroke-width="3"/>`+ut(`M${c[0]-8} ${c[1]-17} q-6 17 0 34 M${c[0]+8} ${c[1]-17} q6 17 0 34`,"none","#145a32",3))(plusz(koz(b,s.d===2?[b[0]+34,b[1]]:j),0,-6)):"")+(s.z?teglalap((s.z===2?j:b)[0]-6,(s.z===2?j:b)[1],32,38,"#e8dcc0")+(j[0]>v.x+215?kor(plusz(j,0,-4),8,PIROS):""):"")+(s.m?vonal(plusz(j,0,-10),plusz(j,0,16),3)+ut(`M${j[0]-22} ${j[1]+40} L${j[0]} ${j[1]+16} L${j[0]+22} ${j[1]+40} q-22 18 -44 0 z`,"#ddd")+[-8,4].map(d=>kor([j[0]+d,j[1]+34],8,PIROS)).join(""):""));
+
+F("borbély", -40, k => { const h={...HAJT,nez:[6,2]}; return [
+  k(300,{bk:[222,130],jk:[262,130]},{ke:1}), k.kor(3,110,"jk",[212,192],8,5,{bk:[186,196],nez:[2,5]},{t:1}), k.kor(4,130,"jk",[288,192],8,11,{...h,bk:[200,200]},{e:1,h:1}), k.v(4,170,{nez:[0,3]},{bk:[180,170],jk:[190,170]},{bk:[180,170],jk:[214,196]},{b:1,sz:1,h:1}), k.v(3,420,{...h,bk:[262,150]},{jk:[288,172]},{jk:[290,202]},{b:1,h:1}), k.v(2,420,{...h,bk:[262,150]},{jk:[296,174]},{jk:[296,204]},{b:1,h:2}), k.v(4,120,{...h},{bk:[270,190],jk:[292,186]},{bk:[270,182],jk:[292,194]},{to:1,h:3}), k.v(2,170,{...h},{bk:[268,186],jk:[298,186]},{bk:[262,186],jk:[304,186]},{h:3}), k.h(600,{jk:[258,170]},{h:3,tu:1})]; },
+  s => vonal([318,250],[318,319],9)+vonal([290,319],[346,319],8)+ut("M282 212 q34 -18 62 0 l6 48 h-76 z","#fff")+teglalap(342,180,11,80,PIROS)+kor([308,178],25,BOR)+kor([298,172],2.5,INK)+ut("M288 162 q20 -26 44 6 l-2 10 q-20 -24 -42 -16 z","#6b4423")+(s.h===1?ut("M284 184 q6 28 30 22 q18 -6 18 -20 q-20 8 -34 2 z","#fff"):s.h===2?ut("M300 200 q12 8 24 -2 q8 -8 8 -14 q-12 6 -22 6 z","#fff"):ut("M292 190 q6 4 12 0"))+ut("M20 90 h16 v90 h-16 z","#fff")+[100,125,150].map(y=>vonal([20,y+12],[36,y],6,PIROS)).join(""),
+  (v,s,u,t,b,j) => (s.ke?ut(`M${b} L${j} l8 60 h-56 z`,"#fff"):"")+(s.t?ut(`M${b} h30 v20 h-30 z`,KEK)+kor(plusz(b,15,-2),12,"#fff"):"")+(s.t||s.e?vonal(plusz(j,-2,-4),plusz(j,-6,-22),6,FA)+kor(plusz(j,2,2),7,"#ffe"):"")+(s.b?vonal(j,plusz(j,-12,-14),6,FA)+vonal(j,plusz(j,4,-26),6,"#cfd8dc"):"")+(s.sz?vonal(plusz(b,4,-6),plusz(b,44,34),10,"#8b5a2b"):"")+(s.to?teglalap(b[0]-2,Math.min(b[1],j[1])-4,30,26,"#aed6f1"):"")+(s.tu?kor(plusz(j,8,-14),18,"#dff3ff"):""));
+
+F("kukás", -60, k => { const y=k.x(20), P={bk:[236,190],jk:[262,190]}; return [
+  k(300,{jk:[266,185],bk:[250,185],ny:[208,148],nez:[5,2]},{ku:0}), k.seta(-60,20,{...P},{ku:1}), y.h(200,P,{ku:1}), y(500,{bk:[240,150],jk:[270,130],ny:[196,146]},{ku:2}), y.v(3,130,{ny:[196,146]},{bk:[240,146],jk:[270,126]},{bk:[240,156],jk:[270,136]},{ku:2,sz:1}), y(400,{...P},{ku:1}), y.v(2,180,{nez:[4,3]},{jk:[208,136],bk:[180,215]},{jk:[214,142],bk:[180,215]},{ku:3}), y(350,{...TERD,jk:[262,290]},{ku:3}), y(350,{jk:[180,120],ny:[190,147]},{ku:3,zs:1}), y(200,{jk:[290,130],ny:[210,147]},{ku:3,zs:1}), y.v(3,150,{nez:[6,0]},{jk:[284,170]},{jk:[262,170]},{ku:3}), y.v(1,200,{},{jk:[262,100]},{jk:[280,110]},{ku:3})]; },
+  () => ut("M320 285 V150 h80 v135 z","#e67e22")+kor([362,294],22,"#333")+kor([362,294],9,"#bbb")+teglalap(320,170,16,80,"#444"), (v,s,u,t,b,j,f) => { const ku=(p,r)=>forg(p,r,ut("M0 0 h42 l-6 78 h-30 z",ZOLD)+teglalap(-4,-8,50,9,"#1e6b36")+kor([10,82],7,"#333")); return ut(`M${v.vall[0]-13} ${v.vall[1]+4} h26 v46 h-26 z`,"#e67e22")+vonal([v.vall[0]-13,v.vall[1]+30],[v.vall[0]+13,v.vall[1]+30],5,"#ffe")+sapka(f,"#e67e22")+(s.ku===0||s.ku===undefined?ku([200,232],0):s.ku===1?ku(plusz(j,-6,32),0):s.ku===2?ku(plusz(j,-8,-6),70):ku([90,232],0))+(s.sz?[0,1,2].map(i=>kor([325+i*8,150+(t/4+i*15)%50],5,["#999",FA,KEK][i],"none")).join(""):"")+(s.zs?kor(plusz(j,0,14),16,"#444"):""); });
+
+/* ----- Természet, tudomány ----- */
+F("méhész", -40, k => { const h={...HAJT,nez:[5,4]}; return [
+  k.h(300,{bk:[172,100],jk:[228,100]},{}), k.v(4,220,{...h},{bk:[242,200],jk:[262,204]},{bk:[236,200],jk:[268,204]},{f:1}), k(400,{...h,bk:[258,196],jk:[292,196]},{}), k(700,{bk:[240,150],jk:[280,150],ny:[206,146],nez:[5,0]},{ke:1}), k.h(700,{bk:[240,148],jk:[280,148],ny:[212,147],nez:[6,1]},{ke:1}), k.v(3,350,{bk:[196,170],nez:[3,4]},{jk:[216,176]},{jk:[216,212]},{ke:2,k:1}), k.h(900,{jk:[208,136],bk:[180,205],nez:[0,-3]},{mez:1}), k.v(7,90,{},{jk:[250,95],bk:[150,130],ny:[196,147]},{jk:[210,110],bk:[165,105],ny:[205,147]},{csip:1}), k.seta(-40,-190,{bk:[150,105],jk:[250,105]},{csip:1})]; },
+  (s) => [0,1].map(i=>teglalap(238+i*76,232,58,70,i?"#f7dc6f":"#85c1e9")+teglalap(234+i*76,222,66,11,"#777")+vonal([252+i*76,290],[280+i*76,290],6)+vonal([244+i*76,302],[244+i*76,319],6)+vonal([290+i*76,302],[290+i*76,319],6)).join(""), (v,s,u,t,b,j,f) => kalap(f,"#e8d9a8")+ut(`M${f[0]-32} ${f[1]-12} q-2 40 10 44 h44 q12 -4 10 -44 z`,"#33333322","#666",2)+Array.from({length:s.csip?9:4},(_,i)=>{const c=s.csip?plusz(f,0,0):[290,190];return `<ellipse cx="${c[0]+Math.sin(t/170+i*1.7)*(40+i*4)}" cy="${c[1]+Math.cos(t/130+i*2.1)*(26+i*2)}" rx="5" ry="3.5" fill="${SARGA}" stroke="${INK}" stroke-width="1.5"/>`;}).join("")+(s.f?teglalap(b[0]-2,b[1]-4,22,28,FEM)+ut(`M${b[0]+16} ${b[1]-4} l16 -12`,"none",FEM,8)+[0,1,2].map(i=>kor([b[0]+38+i*8,b[1]-20-(t/16+i*12)%30],6+i,"#ddd","none")).join(""):"")+(s.ke?(p=>teglalap(p[0],p[1]-4,44,50,"#f5b041",FA,5)+[0,1,2].map(i=>vonal([p[0]+6,p[1]+8+i*12],[p[0]+38,p[1]+8+i*12],2,"#ca6f1e")).join(""))(s.ke===2?plusz(b,-2,-2):plusz(b,-2,0)):"")+(s.k?vonal(j,plusz(j,-16,-4),5,"#ccc"):"")+(s.mez?kor(plusz(j,0,-2),4,"#f39c12","none"):""));
+
+F("juhász", -60, k => { const B={jk:[240,190]}; return [
+  k.h(1100,{...B,bk:[232,200],ny:[214,152],cs:[196,220],nez:[5,0]},{b:1}), k.h(700,{...B,bk:[178,108],nez:[6,0]},{b:1}), k.v(4,220,{...B,nez:[5,2]},{bk:[270,160],ny:[204,148]},{bk:[262,175],ny:[204,149]},{b:1}), k.h(400,{...B,bk:[194,132]},{b:1}), k.h(500,{...B,bk:[194,132]},{b:1,fu:1}), k.h(500,{...B,bk:[130,140],nez:[-5,0]},{b:1,ku:1}), k.h(500,{...TERD,bk:[262,285],jk:[284,285]},{ku:1}), k.h(800,{bk:[176,176],jk:[226,176],nez:[0,5]},{ol:1,ku:1}), k.v(3,220,{bk:[170,180],nez:[0,5]},{jk:[206,162]},{jk:[230,166]},{ol:1,ku:1})]; },
+  (s) => ut("M200 319 q100 -60 200 -30 V319 z","#b9dfa0","none")+barany(300)+barany(350,308)+(s.ol?"":barany(255))+(s.ku?kutya(40,319):""), (v,s,u,t,b,j,f) => kalap(f,"#4a3728")+ut(`M${v.vall[0]-18} ${v.vall[1]+2} h36 l14 78 h-64 z`,"#f3ead7")+(s.b?ut(`M${j[0]+2} 319 V${j[1]-58} q0 -20 14 -18 q12 4 4 16`,"none",FA,5):"")+(s.fu?szoveg(f[0]-54,f[1],"♪ fíí",22):"")+(s.ol?barany(koz(b,j)[0],koz(b,j)[1]+26):""));
+
+F("földműves", -120, k => { const kasz=x=>[k.x(x)(480,{bk:[190,190],jk:[262,205],ny:[210,152],cs:[196,222],nez:[5,5]},{ka:1}), k.x(x+12)(330,{bk:[160,195],jk:[205,222],ny:[194,152],cs:[200,222],nez:[0,5]},{ka:1})]; const y=k.x(-60); return [
+  k.v(5,130,{nez:[2,3],bk:[226,140]},{jk:[230,116]},{jk:[246,160]},{fe:1}), kasz(-120),kasz(-104),kasz(-88),kasz(-72), y.homlok(), y.h(600,{bk:[170,215],jk:[206,132],ny:[192,145]},{iv:1}), y.h(400,{...TERD,bk:[250,285],jk:[284,285],nez:[5,5]},{}), y(500,{bk:[186,196],jk:[222,196]},{kev:1}), y.kor(2,130,"jk",[212,196],14,8,{bk:[186,196],nez:[0,5]},{kev:1}), y.v(4,330,{bk:[172,200],nez:[5,3]},{jk:[190,212]},{jk:[284,175],ny:[206,146]},{vet:1})]; },
+  () => Array.from({length:13},(_,i)=>vonal([236+i*13,319],[238+i*13,262],3,"#d4ac0d")+`<ellipse cx="${238+i*13}" cy="256" rx="4" ry="10" fill="${SARGA}"/>`).join("")+kor([350,60],22,SARGA), (v,s,u,t,b,j,f) => kalap(f,"#e6c65c")+(s.ka?(c=>vonal(b,c,5,FA)+ut(`M${c} q40 -8 62 14 q-34 -6 -62 -2 z`,"#aab7c4"))((a=>a[1]>300?[b[0]+(a[0]-b[0])*(300-b[1])/(a[1]-b[1]),300]:a)(tovabb(b,j,90))):"")+(s.fe?ut(`M${b[0]} ${b[1]+60} V${b[1]-20} q40 -14 66 14 q-36 -6 -66 -2`,"#aab7c4",INK,3)+vonal(plusz(j,-8,-8),plusz(j,8,8),6,"#777"):"")+(s.iv?teglalap(j[0]-8,j[1]-26,16,28,ZOLD):"")+(s.kev?ut(`M${v.x+186} 200 q4 34 26 34 t26 -34`,"#e8dcc0")+vonal([v.x+190,196],[v.x+236,196],12,SARGA):"")+(s.vet?teglalap(b[0]-16,b[1]-4,34,34,"#e8dcc0")+(j[0]>v.x+240?[0,1,2,3].map(i=>kor([j[0]+8+i*10,j[1]+((t/3+i*20)%80)],2.5,"#8b5a2b","none")).join(""):""):""));
+
+F("borász", -50, k => [
+  k.v(2,280,{ny:[208,147],nez:[6,0]},{jk:[284,150],bk:[262,165]},{jk:[262,185],bk:[250,185]},{sz:1}), k.h(400,{jk:[210,132],nez:[2,-2]},{sz:1}), k.v(5,260,{x:0,bk:[168,200],jk:[232,200],cs:[200,206],ny:[200,133]},{bl:[182,262],jl:[218,300],cs:[196,208]},{bl:[182,300],jl:[218,262],cs:[204,208]},{ka:1}), k(400,{},{o:0}), k.h(700,{bk:[232,190],jk:[250,150],nez:[4,3]},{ont:1}), k.h(700,{jk:[244,118],nez:[5,-3]},{p:1}), k.kor(3,130,"jk",[240,150],10,5,{nez:[4,3]},{p:1}), k.h(700,{jk:[216,146],ny:[204,148],nez:[2,4]},{p:1}), k.h(900,{jk:[212,136],ny:[194,144],nez:[0,-3]},{p:1}), k.jo()],
+  s => ut("M250 319 V130 M340 319 V130 M250 150 H400 M250 200 H400","none",FA,4)+[270,310,365].map((x,i)=>[[0,0],[10,0],[5,9],[-5,9],[0,18],[10,18],[5,27]].map(d=>kor([x+d[0],160+d[1]+(i%2)*46],6,"#7d3c98","#4a235a",1)).join("")+ut(`M${x} 152 q14 -12 24 2 q-10 10 -24 -2`,ZOLD)).join(""), (v,s,u,t,b,j) => { const poh=p=>ut(`M${p[0]-10} ${p[1]-26} h20 q2 20 -10 20 t-10 -20 z`,"#fff8")+ut(`M${p[0]-9} ${p[1]-18} h18 q-1 12 -9 12 t-9 -12 z`,"#922b5a","none")+vonal([p[0],p[1]-6],[p[0],p[1]+8],3)+vonal([p[0]-7,p[1]+8],[p[0]+7,p[1]+8],3); return (s.sz?[[0,0],[9,0],[4,8]].map(d=>kor(plusz(j,d[0],d[1]+6),6,"#7d3c98")).join(""):"")+(s.ka?ut("M130 262 h140 l-10 57 h-120 z","#b9773f")+vonal([128,282],[270,282],5,"#777")+[150,180,210,240].map(x=>kor([x,260],8,"#7d3c98")).join(""):"")+(s.p?poh(j):"")+(s.ont?poh(plusz(b,0,14))+forg(j,-120,teglalap(-8,-14,16,34,"#1e5631")+teglalap(-4,20,8,14,"#1e5631"))+vonal([j[0]-26,j[1]-10],[b[0],b[1]-8],3,"#922b5a"):""); });
+
+F("vadász", -190, k => { const L={cs:[200,240],ny:[214,172],nez:[6,0]}, y=k.x(-50); const lop=[]; for (let i=1;i<=7;i++) lop.push(K(380,{x:-190+i*20,...L,bk:[190,215],jk:[240,205],bl:i%2?[170,300]:[176,318],jl:i%2?[228,318]:[240,300]},{p:1})); return [lop,
+  y.h(500,{...L,jk:[208,136],bk:[180,215],nez:[-6,0]},{p:3}), y.h(900,{bk:[188,118],jk:[222,118],nez:[5,0]},{t:1,p:3}), y.h(500,{...TERD,ny:[204,192],jk:[262,288],nez:[5,5]},{p:3}), y.h(1100,{...TERD,ny:[200,190],bk:[262,200],jk:[226,206],nez:[5,0]},{p:2,huny:1}), y(100,{...TERD,ny:[188,192],bk:[252,196],jk:[216,202]},{p:2,b:1}), y.h(700,{bk:[180,215],jk:[224,106],nez:[6,0]},{p:3,el:1}), y.v(2,250,{nez:[6,2]},{bk:[150,190],jk:[250,190]},{bk:[160,205],jk:[240,205]},{p:3,el:1})]; },
+  (s) => [30,120,380].map(x=>vonal([x,319],[x,230],9,"#6b4423")+ut(`M${x-34} 250 L${x} 150 L${x+34} 250 z`,"#3e8e5a")).join("")+(s.el?"":ut("M300 319 l4 -34 h40 l4 34 M308 285 q18 -14 34 0","#b9773f",INK,4)+kor([296,268],11,"#b9773f")+ut("M292 258 l-8 -22 m2 8 l-10 -4 M300 258 l4 -22 m-2 8 l10 -6","none",FA,3)), (v,s,u,t,b,j,f) => { const pu=(a,z)=>vonal(a,z,7,FA)+vonal(koz(a,z),tovabb(a,z,46),4,"#444"); return ut(`M${f[0]-32} ${f[1]-14} h64 l-14 -8 q-4 -20 -18 -16 q-14 -4 -18 16 z`,"#2e6b3e")+ut(`M${f[0]+14} ${f[1]-24} q8 -16 16 -18`,"none",PIROS,4)+(s.p===1?pu(b,j):s.p===2?pu([f[0]+12,f[1]+18],b):s.p?pu(plusz(v.cs,-14,-4),plusz(v.vall,18,-14)):"")+(s.t?[-9,9].map(d=>teglalap(f[0]+d-7,f[1]-12,14,18,"#333")).join(""):"")+(s.b?szoveg(300,150,"DURR!",30,PIROS):""); }, { be:false });
+
+F("régész", -60, k => { const T={...TERD,nez:[5,5]}; return [
+  k.v(3,350,{...HAJT,nez:[5,5]},{bk:[222,200],jk:[250,240]},{bk:[205,190],jk:[222,212]},{a:1,n:0}), k.v(5,170,{...T,bk:[230,280]},{jk:[262,296]},{jk:[290,296]},{e:1,n:1}), k.h(400,{...T,ny:[232,212],bk:[236,285],jk:[252,280]},{n:2}), k.v(4,150,{...T,bk:[230,280]},{jk:[262,296]},{jk:[290,296]},{e:1,n:2}), k(700,{...T,bk:[262,290],jk:[288,290]},{n:2}), k(700,{bk:[222,170],jk:[250,170],nez:[4,3]},{n:3}), k.h(900,{bk:[214,185],jk:[228,152],ny:[204,148],nez:[2,4]},{n:4}), k.v(2,200,{},{bk:[180,90],jk:[214,90],ny:[200,142]},{bk:[180,105],jk:[214,105]},{n:3})]; },
+  s => ut("M180 319 h20 l10 16 h120 l10 -16 h60 v21 H180 z","#c8a06a")+ut("M330 319 q30 -34 64 0 z","#c8a06a")+ut("M340 90 L390 170 H290 Z","#e8cf98")+(s.n===1?ut("M210 322 q10 -8 20 0","#eee"):s.n===2?ut("M204 322 q0 -26 20 -26 t20 26 z","#f5f0dc")+kor([217,310],4,INK)+kor([231,310],4,INK):""), (v,s,u,t,b,j,f) => { const ko=c=>ut(`M${c[0]-18} ${c[1]} q-4 -34 18 -34 t18 34 l-6 4 v10 h-24 v-10 z`,"#f5f0dc")+kor([c[0]-7,c[1]-12],5,INK)+kor([c[0]+7,c[1]-12],5,INK)+ut(`M${c[0]-6} ${c[1]+6} v8 M${c[0]} ${c[1]+6} v8 M${c[0]+6} ${c[1]+6} v8`,"none",INK,2); return kalap(f,"#b08d57")+(s.a?(c=>vonal(b,c,5,FA)+forg(c,szog(b,c),ut("M0 -9 h16 q12 9 0 18 h-16 z",FEM)))(tovabb(b,j,36)):"")+(s.e?vonal(plusz(j,-4,-16),j,5,FA)+ut(`M${j[0]-7} ${j[1]} h14 l2 14 h-18 z`,"#e8d3b0"):"")+(s.n===3?ko(plusz(koz(b,j),0,2)):"")+(s.n===4?ko(plusz(b,6,0))+kor(plusz(j,-2,-8),12,"#dff6ff99",INK,4):""); });
+
+F("csillagász", -30, k => [
+  k.h(400,{jk:[250,95],nez:[4,-6]}), k(400,{bk:[230,190],jk:[262,170],nez:[5,0]}), k.kor(2,150,"bk",[226,196],8,8,{jk:[250,172],nez:[5,0],...HAJT}), k.h(1600,{cs:[186,226],ny:[212,162],bk:[232,190],jk:[262,172],nez:[4,-2]},{huny:1}), k.v(4,150,{bk:[184,190],nez:[0,5]},{jk:[208,186]},{jk:[220,192]},{ir:1}), k(400,{cs:[186,226],ny:[212,162],bk:[232,190],jk:[262,172]},{huny:1}), k.h(900,{cs:[186,226],ny:[212,162],bk:[232,190],jk:[262,172],nez:[4,-2]},{huny:1,h:1}), k.h(900,{jk:[262,95],bk:[160,140],nez:[5,-6]},{h:1}), k.orul({h:1})],
+  (s,u,t) => teglalap(0,0,400,319,"#1f2f54","none")+teglalap(0,150,400,169,"#c9d3e6","none")+[[40,40],[100,80],[160,30],[230,70],[290,30],[370,90],[340,140],[60,120]].map((p,i)=>szoveg(...p,"★",10+(i%3)*4+(Math.floor(t/300+i)%3),"#ffe")).join("")+ut("M330 50 a22 22 0 1 0 22 30 a18 18 0 0 1 -22 -30 z",SARGA)+(s.h?ut("M120 60 L210 30","none","#fff",3)+szoveg(114,72,"★",30,"#fff"):""), (v,s,u,t,b,j) => ut("M238 200 L215 319 M238 200 L240 319 M238 200 L266 319","none","#666",5)+ut("M200 178 L290 118","none","#eee",20)+ut("M274 129 L300 111","none",KEK,26)+vonal([190,184],[204,175],9,"#333")+(s.ir?teglalap(b[0],b[1]-10,24,30,"#fff")+vonal(j,plusz(j,7,-14),3):""));
+
+F("vegyész", -40, k => { const A={...HAJT,nez:[5,4]}; return [
+  k.h(300,{bk:[184,116],jk:[216,116]},{}), k.h(400,{bk:[236,170],jk:[262,160],nez:[5,1]},{a:1}), k.h(900,{bk:[240,185],jk:[258,148],nez:[5,2]},{a:2}), k.kor(3,120,"bk",[232,170],9,5,{nez:[4,2]},{a:3}), k.h(500,{bk:[214,150],jk:[232,136],ny:[204,150]},{a:3}), k(400,{...A,bk:[258,205],jk:[230,215]},{a:3}), k.v(3,200,{...A,cs:[190,232],ny:[210,164]},{bk:[180,220],jk:[230,220]},{bk:[180,214],jk:[230,214]},{f:1}), k(120,{cs:[186,226],ny:[172,156],bk:[140,110],jk:[230,100]},{b:1}), k.h(500,{cs:[186,226],ny:[172,156],bk:[150,120],jk:[225,110]},{b:1}), k.v(3,170,{ny:[200,152]},{jk:[208,136]},{jk:[220,140]},{ko:1}), k.jo({ko:1})]; },
+  (s,u,t) => asztal(212,160,240,"#ddd")+ut("M330 238 v-40 h-6 v-10 h24 v10 h-6 v40 z M352 238 v-30","#d7bde2")+(s.f||s.b?ut("M240 238 l12 -26 v-20 h14 v20 l12 26 z",s.b?"#555":"#82e0aa")+(s.f?[0,1,2].map(i=>kor([256+i*5,190-(t/9+i*14)%40],4,"#82e0aa")).join(""):""):""), (v,s,u,t,b,j,f) => { const l=(p,c,r)=>forg(p,r,ut("M-6 -20 h12 v16 l14 26 h-40 l14 -26 z","#fff9")+ut("M-13 10 h26 l7 12 h-40 z",c)); return kor(plusz(f,-8+v.nez[0],-4+v.nez[1]),8,"#aee6ff66",INK,3)+kor(plusz(f,8+v.nez[0],-4+v.nez[1]),8,"#aee6ff66",INK,3)+(s.a===1?l(b,KEK,0)+l(plusz(j,14,0),SARGA,0):s.a===2?l(b,"#82e0aa",0)+l(plusz(j,14,-6),SARGA,-110)+vonal([j[0]-6,j[1]-2],[b[0],b[1]-16],3,SARGA):s.a===3?l(b,"#82e0aa",0):"")+(s.b?szikra(258,180,t,PIROS)+szikra(258,180,t+300,SARGA)+szoveg(300,110,"BUMM!",36,PIROS):"")+(s.ko?[0,1,2,3].map(i=>kor([f[0]-16+i*11,f[1]-24-(i%2)*8-(t/20)%14],7,"#999","none")).join(""):""); });
+
+F("űrhajós", -60, k => { const m=[]; for (let i=0;i<4;i++) { const x=-60+i*30; m.push(K(260,{x:x+4,cs:[200,240],ny:[204,168],bk:[150,215],jk:[250,215]},{s:1}), K(650,{x:x+18,...emel(62,{bk:[135,160],jk:[265,160],bl:[165,300],jl:[240,290]})},{s:1}), K(650,{x:x+30},{s:1})); } const y=k.x(60); return [
+  k.h(400,{bk:[176,86],jk:[224,86],nez:[0,-4]},{s:2}), k.h(500,{bk:[176,120],jk:[224,120]},{s:1}), m, y.h(300,{bk:[210,190],jk:[232,170],nez:[4,4]},{s:1,z:1}), y.v(2,300,{nez:[4,4]},{bk:[232,190],jk:[240,150]},{bk:[232,205],jk:[240,168]},{s:1,z:1}), y.h(900,{jk:[226,106]},{s:1,z:2}), y.h(400,{...TERD,jk:[262,300],nez:[4,5]},{s:1,z:2}), y.h(700,{jk:[250,160],nez:[4,0]},{s:1,z:2,ko:1}), y(1600,{...emel(110,{cs:[190,226],ny:[222,162],bk:[150,130],jk:[290,150],bl:[120,290],jl:[180,310]})},{s:1,z:2})]; },
+  (s) => teglalap(0,0,400,319,"#1b2540","none")+teglalap(20,90,360,229,"#aeb9cf","none")+[[40,40],[120,60],[200,30],[260,70]].map(p=>szoveg(...p,"★",14,"#fff")).join("")+kor([340,50],28,KEK)+ut("M322 40 q14 -12 22 2 q10 10 -6 16 z",ZOLD,"none")+ut("M0 319 H400 V340 H0 Z","#c5c5c5","none")+[60,170,350].map(x=>`<ellipse cx="${x}" cy="328" rx="22" ry="5" fill="#999"/>`).join(""), (v,s,u,t,b,j,f) => { const c=s.s===2?plusz(koz(b,j),0,0):f; return (s.s?kor(c,33,"#cfe9ff55","#eee",6)+kor(c,36,"none",INK,2):"")+teglalap(koz(v.cs,v.vall)[0]-30,koz(v.cs,v.vall)[1]-26,18,48,"#eee")+(s.z?(p=>vonal([p,319],[p,130],4,"#ddd")+teglalap(p,130,50,11,PIROS,"none")+teglalap(p,141,50,11,"#fff","none")+teglalap(p,152,50,11,ZOLD,"none")+teglalap(p,130,50,33))(s.z===1?j[0]+4:304):"")+(s.ko?ut(`M${plusz(j,-6,-4)} l10 -16 l14 8 l-2 14 z`,"#888"):""); });
+
+F("jós", 0, k => { const G=[[158,196],[242,196]]; return [
+  k.v(2,300,{},{bk:[186,150],jk:[214,150]},{bk:[130,150],jk:[270,150],nez:[0,-4]},{}), k.v(5,320,{nez:[0,5],ny:[200,180]},{bk:[164,190],jk:[236,214]},{bk:[164,214],jk:[236,190]},{g:1}), k.h(900,{bk:[170,204],jk:[230,204],ny:[200,190],nez:[0,6]},{g:2}), k(200,{bk:[140,140],jk:[260,140],ny:[200,172]},{g:2}), k.h(600,{bk:[140,140],jk:[260,140]},{g:2}), k.h(500,{jk:[276,190],bk:[160,226],nez:[6,3]},{g:1}), k.v(3,350,{bk:[262,196],nez:[6,4]},{jk:[264,192]},{jk:[282,196]},{g:1,t:1}), k.v(4,260,{nez:[0,5]},{bk:[160,226],jk:[180,212]},{bk:[160,226],jk:[250,226]},{k:1})]; },
+  () => szek()+alak(345,{y:20})+ut("M0 0 H400 L330 60 Q200 20 70 60 Z","#6c3483"), (v,s,u,t,b,j,f) => ut("M118 240 h166 l14 79 h-194 z","#8e44ad")+ut("M118 240 h166","none",SARGA,5)+(s.k?[0,1,2,3].map(i=>teglalap(150+i*26,222,19,17,["#fff","#f9e79f"][i%2])).join(""):teglalap(182,230,36,10,FA)+kor([200,212],22,s.g===2?["#d2b4de","#f9e79f"][Math.floor(t/200)%2]:"#d6eaf8")+(s.g?szoveg(200,220,"✨",20):""))+ut(`M${f[0]-25} ${f[1]-6} q2 -30 25 -30 t25 30 q-25 -12 -50 0 z`,PIROS)+kor(plusz(f,0,-20),4,SARGA)+[-25,25].map(d=>kor(plusz(f,d,12),5,"none",SARGA,3)).join(""), { alap:{...ULO,bk:[160,226],jk:[240,226]}, be:false });
+
+F("katona", -200, k => { const m=(x0,n)=>{const r=[];for(let i=1;i<=n;i++)r.push(K(330,{x:x0+i*18,ny:[200,142],cs:[200,215],bk:i%2?[172,165]:[160,225],jk:i%2?[240,225]:[232,165],bl:i%2?[196,318]:[158,262],jl:i%2?[262,264]:[204,318]},{}));return r;}; const y=k.x(-38), H={cs:[170,296],ny:[238,284],nez:[5,0]}; return [
+  m(-200,9), y(150,{ny:[200,142]}), y.h(900,{ny:[200,142],jk:[224,106]}), y(200,{ny:[200,142]}), y.h(400,{ny:[200,142],nez:[7,0]}), y.h(300,{ny:[200,142]}), y.h(700,{bk:[188,118],jk:[222,118],cs:[200,236],ny:[204,164],nez:[4,0]},{t:1}), y(350,{...H,bk:[290,312],jk:[280,312],bl:[72,300],jl:[72,316]}), ism(4,K(330,{x:-20,...H,bk:[310,312],jk:[262,312],bl:[110,280],jl:[70,316]}),K(330,{x:0,...H,bk:[268,312],jk:[310,312],bl:[70,316],jl:[110,280]})).map((q,i)=>({...q,p:{...q.p,x:-34+i*9}})), k.x(35)(500,{}), k.x(35).h(700,{ny:[200,142],jk:[224,106]})]; },
+  () => vonal([370,319],[370,70],5,"#777")+teglalap(320,72,50,12,PIROS,"none")+teglalap(320,84,50,12,"#fff","none")+teglalap(320,96,50,12,ZOLD,"none")+teglalap(320,72,50,36), (v,s,u,t,b,j,f) => ut(`M${f[0]-29} ${f[1]-6} q0 -32 29 -32 t29 32 z`,"#5d6b3c")+(s.t?[-9,9].map(d=>teglalap(f[0]+d-7,f[1]-12,14,18,"#333")).join(""):"")+[[v.bterd,v.blab],[v.jterd,v.jlab]].map(([a,c])=>vonal(koz(a,c),c,10,"#222")).join(""), { be:false });
+
+/* ---------- Játék ---------- */
+const TOBBJEGYU = ["dzs","dz","cs","gy","ly","ny","sz","ty","zs"];
+const elsoBetu = s => TOBBJEGYU.find(b => s.startsWith(b)) || s[0];
+const utolsoBetu = s => TOBBJEGYU.find(b => s.endsWith(b)) || s.slice(-1);
+const egyszerusit = s => s.trim().toLowerCase().normalize("NFD").replace(/[^a-z]/g, "");
+
+const $ = id => document.getElementById(id);
+let zsak = [], aktualis, lezart, kezdet = 0, talalt = 0, osszes = 0;
+
+function uj() {
+  if (!zsak.length) zsak = FOGLALKOZASOK.filter(f => f !== aktualis);  // mind sorra kerül, mielőtt ismétlődne
+  aktualis = zsak.splice(Math.floor(Math.random() * zsak.length), 1)[0];
+  lezart = false;
+  beallit(0);   // minden feladvány nehéz szinten indul
+  kezdet = performance.now();
+  $("betuk").textContent = elsoBetu(aktualis.nev) + "…." + utolsoBetu(aktualis.nev);
+  $("tipp").value = "";
+  $("uzenet").textContent = "";
+  $("megoldas").disabled = false;
+  pontok();
+}
+function pontok() { $("pont").textContent = `Kitaláltad: ${talalt} / ${osszes}`; }
+function lezar(siker) {
+  if (lezart) return;
+  lezart = true;
+  osszes++; if (siker) talalt++;
+  $("uzenet").textContent = siker ? `🎉 Ügyes vagy, ez a ${aktualis.nev}!` : `A megoldás: ${aktualis.nev}.`;
+  $("megoldas").disabled = true;
+  pontok();
+}
+
+$("urlap").addEventListener("submit", e => {
+  e.preventDefault();
+  if (lezart) return uj();
+  const t = egyszerusit($("tipp").value);
+  if (!t) return;
+  if (t === egyszerusit(aktualis.nev)) lezar(true);
+  else { $("uzenet").textContent = "Nem talált, próbáld újra!"; $("tipp").select(); }
+});
+$("megoldas").addEventListener("click", () => lezar(false));
+$("uj").addEventListener("click", uj);
+$("nehezseg").addEventListener("click", e => { if (e.target.dataset.szint) beallit(+e.target.dataset.szint); });
+$("elolrol").addEventListener("click", () => { kezdet = performance.now(); });
+
+uj();
+(function kepkocka(most) {
+  rajz(aktualis, Math.max(0, (most || kezdet) - kezdet));
+  requestAnimationFrame(kepkocka);
+})();
+</script>
+</body>
+</html>
